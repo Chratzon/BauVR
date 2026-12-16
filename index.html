@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1f24">
+  <title>Baggersim – Prototyp</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <style>
+    html, body { margin: 0; height: 100%; background: #1b1f24; overflow: hidden; font-family: system-ui, sans-serif; color: #eee; }
+    canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+    #hud { position: fixed; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; pointer-events: none; font-size: 14px; text-shadow: 0 1px 2px #000; }
+    #hud div { background: rgba(0,0,0,0.35); padding: 6px 10px; border-radius: 6px; }
+    #help { position: fixed; bottom: 8px; left: 8px; right: 8px; font-size: 13px; background: rgba(0,0,0,0.4); padding: 8px 10px; border-radius: 6px; pointer-events: none; }
+    #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); }
+    #start button { font-size: 18px; padding: 14px 24px; border: 0; border-radius: 8px; background: #f2b705; color: #111; font-weight: 600; }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="hud">
+    <div id="money">Verdienst: 0 €</div>
+    <div id="task">Aufgabe: Mutterboden abtragen</div>
+  </div>
+  <div id="help">
+    Gamepad: linker Stick = fahren, rechter Stick = Ausleger/Löffel, A = graben/abladen, B = Schwenken links/rechts (Stick-Druck je nach Belegung). Ohne Gamepad: Pfeiltasten fahren, W/S Ausleger, A/D Löffel, Leertaste graben/abladen, Q/E schwenken.
+  </div>
+  <div id="start"><button id="go">Starten</button></div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
