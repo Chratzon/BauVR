@@ -1,40 +1,39 @@
 # Baggersim
 
-Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.5.
+Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.6.
 
-## Stand
+## Stand (v0.6)
 
-- Kabinenansicht: Blick aus dem Führerhaus nach vorne-unten, der Boden vor den Raupen ist sichtbar
-- Fahren über zwei Raupen (Kipphebel-Prinzip), Drehkranz getrennt davon
-- Steuerung nach ISO-Schema (SAE per Schalter in `main.js` umstellbar)
-- Schichtgelände (Asphalt, Kies, Mutterboden, Untergrund) mit 0,5 m Zellen
-- Graben über die Schneidkante, Abladen auf das Gelände, Beladungsgrenze 1,2 m³, Erdladung sichtbar im Löffel
-- Hydraulikzylinder und Schläuche folgen den Gelenken, Gelenkwinkel sind begrenzt
-- Erdtextur mit Klumpen, Körnung und Steinen, Raupenglieder laufen beim Fahren mit
-- LKW rechts neben dem Bagger: Den Aushub über der Mulde abladen, 12 m³ bringen die Aufgabe. Außerhalb der Mulde wird auf den Boden geschüttet
-- Aufgabenkette: Mutterboden abtragen (40 m³), Aushub in den LKW laden (12 m³), Untergrund ausheben (60 m³), Kies vom Haufen auf das Gelände bringen (20 m³)
-- Gamepad (Standard-Mapping) und Tastatur, Offline-Nutzung über Service Worker
+- Kabinenansicht mit Fahrhebeln, Fensterrahmen und Monitor (Ladung, Höhe, LKW, Verdienst); Außenansichten per Start/Options oder Taste V
+- Kettenbagger ca. 22 t: geknickter Monoblock-Ausleger, Stiel mit Umlenkhebel, Hydraulikzylinder und Schläuche, Gegengewicht, Geländer, Laufwerk mit Antriebs- und Leitrad
+- Löffel als Schale mit Zähnen, Öffnung zur Kabine
+- Bodenphysik: Die Zahnspitzen schneiden den Boden auf ihrer Höhe ab, das Material wandert in den Löffel. Ist er voll, wird Material vor der Schneide hergeschoben. Beim Graben bremst der Boden die Bewegung
+- Ausschütten durch Kippen des Löffels: Zeigt die Öffnung nicht mehr nach oben, rutscht das Material heraus
+- Lockeres Material rutscht auf seinen Schüttwinkel ab (ca. 34°), zu steile Grubenwände brechen nach
+- Bagger neigt sich mit dem Gelände
+- Kipper mit Doppel-Vorderachse, Dreiachs-Hinterachse und Schüttgutmulde. Die Ladung bildet einen Schüttkegel in der Mulde, bei 12 m³ fährt der LKW ab und kommt leer zurück
+- Absteckung der Baugrube, Baucontainer, Halle
+- Aufgabenkette: Mutterboden abtragen (30 m³), Aushub in den LKW laden (12 m³), Untergrund ausheben (40 m³), Kies vom Haufen auf das Gelände bringen (15 m³)
 
 Noch nicht enthalten: Stereo-/VR-Rendering, Walze, Fertiger, Betonpumpe, Kran, Verdichtung, Bewertung nach Güte, Speichern.
 
 ## Steuerung
 
-Gamepad, ISO-Schema:
+Gamepad, ISO-Schema (SAE per `SAE_PATTERN` in `main.js`):
 
 | Funktion | Eingabe |
 |---|---|
-| Raupe links vor / zurück | L2 / L1 |
-| Raupe rechts vor / zurück | R2 / R1 |
-| Drehkranz | linker Stick links/rechts |
+| Kette links vor / zurück | L2 / L1 |
+| Kette rechts vor / zurück | R2 / R1 |
+| Oberwagen drehen | linker Stick links/rechts |
 | Stiel aus-/einfahren | linker Stick vor/zurück |
 | Ausleger senken/heben | rechter Stick vor/zurück |
-| Löffel einrollen/kippen | rechter Stick links/rechts |
-| Graben | A halten |
-| Abladen | B halten |
+| Löffel einrollen/auskippen | rechter Stick links/rechts |
+| Ansicht wechseln | Start/Options |
 
-Tastatur: Pfeile fahren, A/D Drehkranz, W/S Stiel, I/K Ausleger, J/L Löffel, Leertaste graben, B abladen.
+Graben: Ausleger senken, bis die Zähne im Boden sind, dann Stiel heranziehen und Löffel einrollen. Abladen: Ausleger heben, über die Mulde schwenken und den Löffel auskippen.
 
-Graben funktioniert, wenn die Schneidkante höchstens 0,6 m über dem Gelände ist. Wird dabei eingerollt, füllt sich der Löffel schneller. Die HUD-Zeile zeigt den Abstand zum Gelände und die Ladung.
+Tastatur: Pfeile fahren, A/D drehen, W/S Stiel, I/K Ausleger, J/L Löffel, V Ansicht.
 
 ## Lokal testen
 
@@ -48,7 +47,7 @@ Danach `http://localhost:8000` öffnen. Der Service Worker braucht HTTPS oder lo
 
 GitHub Pages: unter Settings → Pages den Branch `main` und den Ordner `/ (root)` wählen. Erreichbar unter `https://chratzon.github.io/BauVR/`.
 
-Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v5`), sonst sieht der Browser die alte Version.
+Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v6`), sonst sieht der Browser die alte Version.
 
 ## Lizenz
 
