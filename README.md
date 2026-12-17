@@ -1,17 +1,17 @@
 # Baggersim
 
-Browserbasierter Baggersimulator als PWA (Prototyp v0.1).
+Browserbasierter Baumaschinen-Simulator als PWA. Aktueller Stand: Prototyp v0.2.
 
-## Stand des Prototyps
+## Stand
 
-- Höhenraster (80 x 80 m) mit Schichten: Mutterboden, Untergrund, Kies, Asphalt
-- Bagger mit Fahrwerk, Oberwagen-Drehung, Ausleger und Stiel
-- Graben (abtragen) und Abladen (Untergrund aufschütten)
-- Erste Aufgabe: Mutterboden abtragen, danach Verdienst
-- Gamepad-Unterstützung (Standard-Mapping) und Tastatur
-- Offline-fähig über Service Worker
+- Kabinenansicht: Blick aus dem Führerhaus, Ausleger und Löffel sind durch die Scheibe sichtbar
+- Schichtgelände (Asphalt, Kies, Mutterboden, Untergrund) als Höhenraster mit 0,5 m Zellen
+- Graben über die Löffelkante, Abladen auf das Gelände, Beladungsgrenze 1,2 m³
+- Texturen für Boden, Halle (Wellblech) und Umland, weicher Schatten der Sonne
+- Aufgabenkette mit Verdienst: Mutterboden abtragen (40 m³), Untergrund ausheben (60 m³), Kies vom Haufen auf das Gelände bringen (20 m³)
+- Gamepad (Standard-Mapping) und Tastatur, Offline-Nutzung über Service Worker
 
-Noch nicht enthalten: Stereo-/VR-Rendering, Walze, Fertiger, Betonpumpe, Kran, echte Verdichtung, Bewertung nach Güte, Speichern.
+Noch nicht enthalten: Stereo-/VR-Rendering für die Brille, Walze, Fertiger, Betonpumpe, Kran, Verdichtung, Bewertung nach Güte, Speichern.
 
 ## Steuerung
 
@@ -20,27 +20,26 @@ Noch nicht enthalten: Stereo-/VR-Rendering, Walze, Fertiger, Betonpumpe, Kran, e
 | Fahren | linker Stick vertikal | Pfeil hoch/runter |
 | Lenken | linker Stick horizontal | Pfeil links/rechts |
 | Ausleger | rechter Stick vertikal | W / S |
-| Löffel | rechter Stick horizontal | A / D |
-| Schwenken | Taste B / X | Q / E |
-| Graben / Abladen | Taste A | Leertaste |
+| Stiel/Löffel | rechter Stick horizontal | A / D |
+| Schwenken | LB / RB | Q / E |
+| Graben | A halten | Leertaste halten |
+| Abladen | B halten | B halten |
 
-Ist der Löffel voll, wird beim Drücken von Graben/Abladen abgeladen statt gegraben.
+Graben funktioniert nur, wenn die Löffelkante am Boden oder darunter ist. Die HUD-Zeile zeigt den Abstand zum Gelände.
 
 ## Lokal testen
-
-Einfach einen statischen Server im Ordner starten, z. B.:
 
 ```
 python3 -m http.server 8000
 ```
 
-Dann `http://localhost:8000` im Browser öffnen. Service Worker brauchen HTTPS oder localhost.
+Danach `http://localhost:8000` öffnen. Der Service Worker braucht HTTPS oder localhost. Three.js kommt per CDN, also braucht der Test eine Internetverbindung.
 
 ## Deployment
 
-GitHub Pages: Repository auf GitHub, unter Settings > Pages den Branch `main` und den Ordner `/ (root)` wählen. Die App liegt danach unter `https://<nutzername>.github.io/<repo>/`.
+GitHub Pages: unter Settings → Pages den Branch `main` und den Ordner `/ (root)` wählen. Erreichbar unter `https://chratzon.github.io/BauVR/`.
 
-Hinweis: Nach Änderungen die Version im Cache-Namen in `sw.js` (`baggersim-v1`) erhöhen, sonst sieht der Browser die alte Version.
+Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v2`), sonst sieht der Browser die alte Version.
 
 ## Lizenz
 

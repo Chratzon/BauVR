@@ -1,240 +1,442 @@
 import * as THREE from 'three';
 
 // ---------- Konfiguration ----------
-const GRID = 80;          // Zellen pro Seite
-const CELL = 1.0;         // Meter pro Zelle
-const SIZE = GRID * CELL;
-const LAYER_COLORS = {
-  mutterboden: 0x5a4632,
-  untergrund: 0x8a7a64,
-  kies: 0xb9b2a3,
-  asphalt: 0x2b2d31,
+const N = 160;                 // Rasterzellen pro Seite
+const CELL = 0.5;              // Meter pro Zelle
+const WORLD = N * CELL;        // 80 m Kantenlänge
+const CELL_AREA = CELL * CELL;
+const BASE = -3.0;             // Sohle: Oberfläche = BASE + Summe aller Schichten
+const MAX_LOAD = 1.2;          // m³ im Löffel
+const DIG_RATE = 0.6;          // m³ pro Sekunde
+const DUMP_RATE = 0.9;         // m³ pro Sekunde
+const DIG_RADIUS = 0.9;        // m
+const DUMP_RADIUS = 1.2;       // m
+const LAYERS = ['asphalt', 'kies', 'mutterboden', 'untergrund']; // von oben nach unten
+const LABEL = { asphalt: 'Asphalt', kies: 'Kies', mutterboden: 'Mutterboden', untergrund: 'Untergrund' };
+const TINT = {
+  asphalt: new THREE.Color(0x44474d),
+  kies: new THREE.Color(0xcfc8b4),
+  mutterboden: new THREE.Color(0x6b4e33),
+  untergrund: new THREE.Color(0xa58d68),
 };
-const SOIL_TOP = 0.0;     // Ausgangshöhe Gelände
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---------- Renderer / Szene ----------
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = false;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fc3e0);
-scene.fog = new THREE.Fog(0x9fc3e0, 80, 220);
+scene.background = makeSkyTexture();
+scene.fog = new THREE.Fog(0xcfe3f2, 70, 260);
 
-const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 400);
+const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.05, 400);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x665544, 1.0));
-const sun = new THREE.DirectionalLight(0xffffff, 1.2);
-sun.position.set(40, 60, 20);
-scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xdfefff, 0x6b5a45, 0.9));
+const sun = new THREE.DirectionalLight(0xfff1d6, 1.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35, near: 1, far: 160 });
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.bias = -0.0005;
+scene.add(sun, sun.target);
 
-// ---------- Gelände: Höhenraster mit Schichten ----------
-// Jede Zelle hat eine Gesamthöhe und Schichtstärken (oben: Mutterboden).
-// Vereinfachtes Modell: Schichten von oben nach unten.
-const terrain = {
-  // h[i] = Oberkante, layers[i] = {mutterboden, untergrund, kies, asphalt} in Metern
-  height: new Float32Array(GRID * GRID),
-  mutter: new Float32Array(GRID * GRID),
-  untergrund: new Float32Array(GRID * GRID),
-  kies: new Float32Array(GRID * GRID),
-  asphalt: new Float32Array(GRID * GRID),
-};
-for (let i = 0; i < GRID * GRID; i++) {
-  terrain.mutter[i] = 0.3;
-  terrain.untergrund[i] = 2.0;
-  terrain.height[i] = SOIL_TOP;
+// ---------- Texturen ----------
+function makeSkyTexture() {
+  const c = document.createElement('canvas');
+  c.width = 4; c.height = 256;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, '#4f86c0');
+  gr.addColorStop(0.65, '#cfe3f2');
+  gr.addColorStop(1, '#cfe3f2');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
-function idx(x, z) { return z * GRID + x; }
-
-// Gesamthöhe einer Zelle aus den Schichten
-function recomputeHeight(i) {
-  const top = terrain.asphalt[i] + terrain.kies[i] + terrain.mutter[i] + terrain.untergrund[i];
-  terrain.height[i] = top - 2.3 - 0.0 + SOIL_TOP;
-}
-
-// Geländemesh: Vertex (x, z) liegt bei Weltkoordinate (x * CELL, z * CELL)
-const geo = new THREE.PlaneGeometry(SIZE, SIZE, GRID - 1, GRID - 1);
-geo.rotateX(-Math.PI / 2);
-geo.translate(SIZE / 2 - CELL / 2, 0, SIZE / 2 - CELL / 2);
-// Vertex-Reihenfolge an das Raster anpassen (Index = z * GRID + x)
-{
-  const p = geo.attributes.position;
-  for (let z = 0; z < GRID; z++) for (let x = 0; x < GRID; x++) {
-    p.setXYZ(z * GRID + x, x * CELL, 0, z * CELL);
+// Graustufen-Rauschen mit groben Klumpen und feiner Körnung (wird per Vertexfarbe eingefärbt)
+function makeNoiseTexture(size, contrast) {
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const g = c.getContext('2d');
+  const img = g.createImageData(size, size);
+  const G = 16;
+  const coarse = new Float32Array(G * G);
+  for (let i = 0; i < coarse.length; i++) coarse[i] = Math.random() - 0.5;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const blob = coarse[Math.floor(y / size * G) * G + Math.floor(x / size * G)];
+      const v = 205 + blob * contrast * 0.6 + (Math.random() - 0.5) * contrast * 0.6;
+      const o = (y * size + x) * 4;
+      img.data[o] = img.data[o + 1] = img.data[o + 2] = clamp(v, 0, 255);
+      img.data[o + 3] = 255;
+    }
   }
-  p.needsUpdate = true;
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
-const colors = new Float32Array(geo.attributes.position.count * 3);
-geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-const ground = new THREE.Mesh(geo, mat);
-scene.add(ground);
 
-function dominantLayer(i) {
-  if (terrain.asphalt[i] > 0.02) return 'asphalt';
-  if (terrain.kies[i] > 0.02) return 'kies';
-  if (terrain.mutter[i] > 0.02) return 'mutterboden';
+// Wellblech für die Halle
+function makeCorrugatedTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  for (let x = 0; x < 64; x++) {
+    const lit = (x % 16) < 8;
+    const grad = g.createLinearGradient(x, 0, x + 1, 0);
+    grad.addColorStop(0, lit ? '#f1f2ee' : '#9aa1a8');
+    grad.addColorStop(1, lit ? '#dfe2dd' : '#b6bcc2');
+    g.fillStyle = grad;
+    g.fillRect(x, 0, 1, 64);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(4, 2);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// ---------- Gelände: Schichtraster ----------
+const thick = {};
+for (const L of LAYERS) thick[L] = new Float32Array(N * N);
+const surf = new Float32Array(N * N);
+
+function refreshCell(k) {
+  let s = BASE;
+  for (const L of LAYERS) s += thick[L][k];
+  surf[k] = s;
+}
+
+for (let z = 0; z < N; z++) {
+  for (let x = 0; x < N; x++) {
+    const k = z * N + x;
+    thick.asphalt[k] = 0;
+    thick.kies[k] = 0;
+    thick.mutterboden[k] = 0.35 + 0.15 * Math.sin(x * 0.13) * Math.cos(z * 0.11);
+    thick.untergrund[k] = 2.6;
+    refreshCell(k);
+  }
+}
+
+// Kieshaufen rechts hinten (Materialquelle für die Kies-Aufgabe)
+for (let z = 0; z < N; z++) {
+  for (let x = 0; x < N; x++) {
+    const wx = x * CELL, wz = z * CELL;
+    if (wx >= 52 && wx <= 70 && wz >= 48 && wz <= 66) {
+      const k = z * N + x;
+      thick.kies[k] = 0.8;
+      refreshCell(k);
+    }
+  }
+}
+
+function topLayer(k) {
+  for (const L of LAYERS) if (thick[L][k] > 0.01) return L;
   return 'untergrund';
 }
 
-function rebuildMesh() {
-  const pos = geo.attributes.position;
-  const col = geo.attributes.color;
-  const tmp = new THREE.Color();
-  for (let z = 0; z < GRID; z++) {
-    for (let x = 0; x < GRID; x++) {
-      const vi = z * GRID + x;          // Vertex-Index (PlaneGeometry: Zeile = z)
-      const ci = idx(x, z);
-      pos.setY(vi, terrain.height[ci]);
-      tmp.setHex(LAYER_COLORS[dominantLayer(ci)]);
-      col.setXYZ(vi, tmp.r, tmp.g, tmp.b);
+function heightAt(x, z) {
+  const fx = clamp(x / CELL, 0, N - 1.001);
+  const fz = clamp(z / CELL, 0, N - 1.001);
+  const x0 = Math.floor(fx), z0 = Math.floor(fz);
+  const tx = fx - x0, tz = fz - z0;
+  const h00 = surf[z0 * N + x0], h10 = surf[z0 * N + x0 + 1];
+  const h01 = surf[(z0 + 1) * N + x0], h11 = surf[(z0 + 1) * N + x0 + 1];
+  return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+}
+
+function cellsInRadius(x, z, r) {
+  const out = [];
+  const cx = Math.round(x / CELL), cz = Math.round(z / CELL);
+  const rc = Math.ceil(r / CELL);
+  for (let dz = -rc; dz <= rc; dz++) {
+    for (let dx = -rc; dx <= rc; dx++) {
+      const px = cx + dx, pz = cz + dz;
+      if (px < 0 || pz < 0 || px >= N || pz >= N) continue;
+      const wx = px * CELL, wz = pz * CELL;
+      if ((wx - x) ** 2 + (wz - z) ** 2 <= r * r) out.push(pz * N + px);
     }
   }
-  pos.needsUpdate = true;
-  col.needsUpdate = true;
-  geo.computeVertexNormals();
+  return out;
 }
 
-// Ausgangslage: Gelände leicht wellig
-for (let z = 0; z < GRID; z++) for (let x = 0; x < GRID; x++) {
-  const i = idx(x, z);
-  terrain.mutter[i] = 0.3 + 0.2 * Math.sin(x * 0.2) * Math.cos(z * 0.15);
-  recomputeHeight(i);
+// Geländemesh: Vertex k = z*N + x, Position (x*CELL, surf, z*CELL)
+const terrainGeo = new THREE.BufferGeometry();
+const tPos = new Float32Array(N * N * 3);
+const tUv = new Float32Array(N * N * 2);
+const tCol = new Float32Array(N * N * 3);
+const tIdx = [];
+for (let z = 0; z < N; z++) {
+  for (let x = 0; x < N; x++) {
+    const k = z * N + x;
+    tPos[3 * k] = x * CELL;
+    tPos[3 * k + 2] = z * CELL;
+    tUv[2 * k] = x * CELL * 0.25;
+    tUv[2 * k + 1] = z * CELL * 0.25;
+  }
 }
-rebuildMesh();
+for (let z = 0; z < N - 1; z++) {
+  for (let x = 0; x < N - 1; x++) {
+    const a = z * N + x, b = a + 1, c = a + N, d = c + 1;
+    tIdx.push(a, c, b, b, c, d);
+  }
+}
+terrainGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(tIdx), 1));
+const posAttr = new THREE.BufferAttribute(tPos, 3);
+posAttr.setUsage(THREE.DynamicDrawUsage);
+const colAttr = new THREE.BufferAttribute(tCol, 3);
+colAttr.setUsage(THREE.DynamicDrawUsage);
+terrainGeo.setAttribute('position', posAttr);
+terrainGeo.setAttribute('uv', new THREE.BufferAttribute(tUv, 2));
+terrainGeo.setAttribute('color', colAttr);
 
-// ---------- Bagger (vereinfacht) ----------
-const machine = new THREE.Group();
-const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.0, 3.0), new THREE.MeshLambertMaterial({ color: 0xf2b705 }));
-body.position.y = 1.0;
-machine.add(body);
-const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 1.4), new THREE.MeshLambertMaterial({ color: 0x333840 }));
-cab.position.set(0, 2.0, -0.3);
-machine.add(cab);
-// Ausleger-Pivot
-const pivot = new THREE.Group();
-pivot.position.set(0, 1.6, 1.2);
-machine.add(pivot);
-const boom = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 3.2), new THREE.MeshLambertMaterial({ color: 0xe0a800 }));
-boom.position.set(0, 0, 1.6);
-pivot.add(boom);
-const stick = new THREE.Group();
-stick.position.set(0, 0, 3.2);
-pivot.add(stick);
-const stickMesh = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 2.4), new THREE.MeshLambertMaterial({ color: 0xe0a800 }));
-stickMesh.position.set(0, 0, 1.2);
-stick.add(stickMesh);
-const bucket = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.9), new THREE.MeshLambertMaterial({ color: 0x555a60 }));
-bucket.position.set(0, -0.2, 2.5);
-stick.add(bucket);
-scene.add(machine);
+const groundTex = makeNoiseTexture(256, 70);
+const groundMat = new THREE.MeshStandardMaterial({ map: groundTex, vertexColors: true, roughness: 1 });
+const terrain = new THREE.Mesh(terrainGeo, groundMat);
+terrain.receiveShadow = true;
+scene.add(terrain);
 
-const state = {
-  x: SIZE / 2, z: SIZE / 2 - 10, heading: 0,
-  boomAngle: -0.4,  // Ausleger hoch/runter
-  stickAngle: 0.6,  // Löffel-/Stiel
-  swing: 0,         // Oberwagen-Drehung
-  load: 0,          // Volumen auf der Schaufel (m³)
-  money: 0,
-};
+let terrainDirty = true;
+function rebuildTerrain() {
+  const pos = terrainGeo.attributes.position.array;
+  const col = terrainGeo.attributes.color.array;
+  for (let k = 0; k < N * N; k++) {
+    pos[3 * k + 1] = surf[k];
+    const c = TINT[topLayer(k)];
+    col[3 * k] = c.r; col[3 * k + 1] = c.g; col[3 * k + 2] = c.b;
+  }
+  posAttr.needsUpdate = true;
+  colAttr.needsUpdate = true;
+  terrainGeo.computeVertexNormals();
+}
+rebuildTerrain();
 
-// Schaufel-Spitze in Weltkoordinaten (grob)
-const tipWorld = new THREE.Vector3();
-function updateArm() {
-  pivot.rotation.x = state.boomAngle;
-  stick.rotation.x = state.stickAngle;
-  machine.position.set(state.x, 0, state.z);
-  machine.rotation.y = state.heading;
-  // Oberwagen-Drehung nur auf den Ausleger angewendet
-  pivot.rotation.y = state.swing;
-  machine.updateMatrixWorld(true);
-  bucket.getWorldPosition(tipWorld);
+// Umgebung: grünes Umland, Halle, Bäume
+const grass = new THREE.Mesh(
+  new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI / 2),
+  new THREE.MeshStandardMaterial({ color: 0x6d8f4a, roughness: 1 })
+);
+grass.position.set(WORLD / 2, -0.8, WORLD / 2);
+grass.receiveShadow = true;
+scene.add(grass);
+
+const hall = new THREE.Mesh(
+  new THREE.BoxGeometry(18, 7, 11),
+  new THREE.MeshStandardMaterial({ map: makeCorrugatedTexture(), roughness: 0.55, metalness: 0.2 })
+);
+hall.position.set(WORLD + 22, 2.7, WORLD / 2 + 4);
+hall.castShadow = true;
+hall.receiveShadow = true;
+scene.add(hall);
+
+const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 3, 6);
+const crownGeo = new THREE.ConeGeometry(2.2, 5, 7);
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: 1 });
+const crownMat = new THREE.MeshStandardMaterial({ color: 0x2f5a2c, roughness: 1 });
+for (let i = 0; i < 40; i++) {
+  const a = Math.random() * Math.PI * 2;
+  const r = 90 + Math.random() * 120;
+  const x = WORLD / 2 + Math.cos(a) * r;
+  const z = WORLD / 2 + Math.sin(a) * r;
+  const tree = new THREE.Group();
+  const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+  trunk.position.y = 1.5;
+  const crown = new THREE.Mesh(crownGeo, crownMat);
+  crown.position.y = 5.5;
+  trunk.castShadow = crown.castShadow = true;
+  tree.add(trunk, crown);
+  tree.position.set(x, -0.8, z);
+  scene.add(tree);
 }
 
-// Welt- -> Rasterkoordinate
-function worldToCell(v) {
-  return { x: Math.round(v.x / CELL), z: Math.round(v.z / CELL) };
+// ---------- Hilfsfunktion Boxen ----------
+function addBox(parent, size, pos, mat, cast = false) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat);
+  m.position.set(pos[0], pos[1], pos[2]);
+  m.castShadow = cast;
+  parent.add(m);
+  return m;
 }
+
+// ---------- Bagger ----------
+const yellow = new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.5, metalness: 0.1 });
+const dark = new THREE.MeshStandardMaterial({ color: 0x25282d, roughness: 0.9 });
+const dash = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.7 });
+const steel = new THREE.MeshStandardMaterial({ color: 0x8a9199, roughness: 0.4, metalness: 0.6 });
+
+const chassis = new THREE.Group();     // Fahrwerk (dreht mit Fahrtrichtung)
+addBox(chassis, [0.7, 0.7, 4.2], [-1.25, 0.35, 0], dark, true);
+addBox(chassis, [0.7, 0.7, 4.2], [1.25, 0.35, 0], dark, true);
+addBox(chassis, [2.2, 0.5, 3.4], [0, 0.85, 0], dark, true);
+
+const upper = new THREE.Group();       // Oberwagen (schwenkt)
+upper.position.y = 1.1;
+chassis.add(upper);
+addBox(upper, [2.3, 0.9, 2.9], [0, 0.45, -0.2], yellow, true);
+addBox(upper, [2.0, 0.6, 1.6], [0, 1.2, -0.8], yellow, true);   // Motorhaube
+addBox(upper, [2.3, 0.9, 0.8], [0, 0.5, -1.9], dark, true);      // Gegengewicht
+addBox(upper, [1.6, 1.3, 1.5], [-0.6, 1.9, 0.5], yellow, true);  // Kabine (von innen unsichtbar)
+
+// Ausleger-Kette: Ausleger -> Stiel -> Löffel
+const boomPivot = new THREE.Group();
+boomPivot.position.set(0.45, 1.5, 1.0);
+upper.add(boomPivot);
+addBox(boomPivot, [0.4, 0.4, 3.2], [0, 0, 1.6], yellow, true);
+
+const stickPivot = new THREE.Group();
+stickPivot.position.set(0, 0, 3.2);
+boomPivot.add(stickPivot);
+addBox(stickPivot, [0.3, 0.3, 2.6], [0, 0, 1.3], steel, true);
+
+const bucketPivot = new THREE.Group();
+bucketPivot.position.set(0, 0, 2.6);
+bucketPivot.rotation.x = 0.4;
+stickPivot.add(bucketPivot);
+addBox(bucketPivot, [0.9, 0.6, 0.9], [0, -0.25, 0.4], steel, true);
+const tip = new THREE.Object3D();        // Schneidkante des Löffels
+tip.position.set(0, -0.6, 0.9);
+bucketPivot.add(tip);
+
+// Kabinenansicht: Kamera sitzt im Führerhaus, Blick nach vorn
+const cabAnchor = new THREE.Group();
+cabAnchor.position.set(-0.6, 1.7, 0.2);
+upper.add(cabAnchor);
+cabAnchor.add(camera);
+camera.position.set(0, 0, 0);
+camera.rotation.set(0, Math.PI, 0);
+
+// Innenausstattung als Kinder der Kamera (Blick durch die Scheibe)
+const interior = new THREE.Group();
+camera.add(interior);
+addBox(interior, [0.12, 1.3, 0.12], [0.95, -0.1, -0.9], dash);     // A-Säulen
+addBox(interior, [0.12, 1.3, 0.12], [-0.95, -0.1, -0.9], dash);
+addBox(interior, [2.1, 0.12, 0.12], [0, 0.5, -0.9], dash);         // Dachholm
+addBox(interior, [2.1, 0.24, 0.6], [0, -0.42, -0.8], dash);        // Armaturenbrett
+addBox(interior, [0.35, 0.12, 0.5], [-0.55, -0.3, -0.6], dash);    // Konsolen
+addBox(interior, [0.35, 0.12, 0.5], [0.55, -0.3, -0.6], dash);
+
+scene.add(chassis);
+
+// ---------- Zustand ----------
+const load = { asphalt: 0, kies: 0, mutterboden: 0, untergrund: 0 };
+const removed = { asphalt: 0, kies: 0, mutterboden: 0, untergrund: 0 };
+const dumped = { asphalt: 0, kies: 0, mutterboden: 0, untergrund: 0 };
+const loadTotal = () => LAYERS.reduce((s, L) => s + load[L], 0);
+
+let heading = 0;
+let swing = 0;
+let boomAngle = 0.7;   // positiv = Ausleger nach unten
+let stickAngle = -0.4; // positiv = Stiel nach unten
+let tipClearance = 0;
+
+chassis.position.set(WORLD / 2, 0, WORLD / 2 - 14);
 
 // ---------- Aufgaben ----------
 const tasks = [
-  { name: 'Mutterboden abtragen', target: 'mutterboden', amount: 60, pay: 300 },
-  { name: 'Planum herstellen', target: 'untergrund', amount: 0, pay: 0 },
+  { name: 'Mutterboden abtragen', goal: 40, pay: 300, progress: () => removed.mutterboden },
+  { name: 'Untergrund ausheben', goal: 60, pay: 600, progress: () => removed.untergrund },
+  { name: 'Kies vom Haufen auf das Gelände bringen', goal: 20, pay: 900, progress: () => dumped.kies },
 ];
 let taskIndex = 0;
-const taskEl = document.getElementById('task');
+let money = 0;
+
 const moneyEl = document.getElementById('money');
-function refreshHud() {
-  moneyEl.textContent = `Verdienst: ${state.money} €`;
+const taskEl = document.getElementById('task');
+const infoEl = document.getElementById('info');
+
+function updateHud() {
+  moneyEl.textContent = `Verdienst: ${money} €`;
   const t = tasks[taskIndex];
-  taskEl.textContent = t ? `Aufgabe: ${t.name}` : 'Alle Aufgaben erledigt';
+  taskEl.textContent = t
+    ? `${t.name}: ${t.progress().toFixed(1)} / ${t.goal} m³`
+    : 'Alle Aufgaben erledigt';
+  const total = loadTotal();
+  let dom = '';
+  if (total > 0.01) {
+    const L = LAYERS.reduce((a, b) => (load[a] >= load[b] ? a : b));
+    dom = `(${LABEL[L]})`;
+  }
+  infoEl.textContent = `Löffel ${tipClearance.toFixed(2)} m über Gelände · Ladung ${total.toFixed(2)} / ${MAX_LOAD} m³ ${dom}`;
 }
-let removedSoil = 0;
-function checkTask(amountRemoved) {
+
+function checkTasks() {
   const t = tasks[taskIndex];
   if (!t) return;
-  if (t.target === 'mutterboden') {
-    removedSoil += amountRemoved;
-    if (removedSoil >= t.amount) {
-      state.money += t.pay;
-      taskIndex++;
-    }
+  if (t.progress() >= t.goal) {
+    money += t.pay;
+    taskIndex++;
+    updateHud();
   }
-  refreshHud();
 }
 
-// ---------- Baggerlogik: Graben und Abladen ----------
-// Der Löffel befindet sich ungefähr an der Stelle "bucket" in Weltkoordinaten.
-// Grabvolumen: alle Zellen im Umkreis, die unter dem Löffel liegen, werden abgesenkt.
-const DIG_RADIUS = 1.0;
-const MAX_LOAD = 1.5;
-
-function digAt() {
-  if (state.load >= MAX_LOAD) return;
-  const { x: cx, z: cz } = worldToCell(tipWorld);
-  let removed = 0;
-  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-    const x = cx + dx, z = cz + dz;
-    if (x < 0 || z < 0 || x >= GRID || z >= GRID) continue;
-    const i = idx(x, z);
-    // von oben nach unten abtragen: erst Asphalt, Kies, Mutterboden, dann Untergrund
-    const step = 0.05;
-    for (const layer of ['asphalt', 'kies', 'mutter', 'untergrund']) {
-      if (terrain[layer][i] > 0) {
-        const d = Math.min(step, terrain[layer][i]);
-        terrain[layer][i] -= d;
-        removed += d;
-        break;
-      }
+// ---------- Graben und Abladen ----------
+function digAt(dt, x, z) {
+  const cells = cellsInRadius(x, z, DIG_RADIUS);
+  if (!cells.length) return;
+  const volume = Math.min(DIG_RATE * dt, MAX_LOAD - loadTotal());
+  if (volume <= 0) return;
+  const perCellDepth = (volume / cells.length) / CELL_AREA;
+  for (const k of cells) {
+    let d = perCellDepth;
+    for (const L of LAYERS) {
+      if (d <= 0) break;
+      const t = thick[L][k];
+      if (t <= 0) continue;
+      const take = Math.min(t, d);
+      thick[L][k] -= take;
+      load[L] += take * CELL_AREA;
+      removed[L] += take * CELL_AREA;
+      d -= take;
     }
-    recomputeHeight(i);
+    refreshCell(k);
   }
-  state.load = Math.min(MAX_LOAD, state.load + removed);
-  if (removed > 0) checkTask(removed);
+  terrainDirty = true;
 }
 
-function dumpAt() {
-  if (state.load <= 0) return;
-  const { x: cx, z: cz } = worldToCell(tipWorld);
-  if (cx < 0 || cz < 0 || cx >= GRID || cz >= GRID) return;
-  const i = idx(cx, cz);
-  const amount = Math.min(0.1, state.load);
-  terrain.untergrund[i] += amount;
-  state.load -= amount;
-  recomputeHeight(i);
+function dumpAt(dt, x, z) {
+  const total = loadTotal();
+  if (total <= 0) return;
+  const cells = cellsInRadius(x, z, DUMP_RADIUS);
+  if (!cells.length) return;
+  const frac = Math.min(1, (DUMP_RATE * dt) / total);
+  for (const L of LAYERS) {
+    const amount = load[L] * frac;
+    if (amount <= 0) continue;
+    load[L] -= amount;
+    dumped[L] += amount;
+    const perDepth = (amount / cells.length) / CELL_AREA;
+    for (const k of cells) {
+      thick[L][k] += perDepth;
+      refreshCell(k);
+    }
+  }
+  terrainDirty = true;
 }
 
 // ---------- Eingabe: Gamepad + Tastatur ----------
 const keys = new Set();
-addEventListener('keydown', e => keys.add(e.key.toLowerCase()));
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  keys.add(k);
+  if (k === ' ') e.preventDefault();
+});
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
 
-let prevA = false;
+const deadzone = v => (Math.abs(v) < 0.12 ? 0 : v);
+
 function readInput() {
-  const i = { drive: 0, turn: 0, boom: 0, stick: 0, swing: 0, dig: false };
+  const i = { drive: 0, turn: 0, boom: 0, stick: 0, swing: 0, dig: false, dump: false };
   if (keys.has('arrowup')) i.drive += 1;
   if (keys.has('arrowdown')) i.drive -= 1;
   if (keys.has('arrowleft')) i.turn += 1;
@@ -245,59 +447,87 @@ function readInput() {
   if (keys.has('d')) i.stick += 1;
   if (keys.has('q')) i.swing += 1;
   if (keys.has('e')) i.swing -= 1;
-  let action = keys.has(' ');
+  i.dig = keys.has(' ');
+  i.dump = keys.has('b');
 
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const pad = pads && pads[0];
   if (pad) {
-    const dz = (v) => (Math.abs(v) < 0.12 ? 0 : v);
-    i.drive += -dz(pad.axes[1]);
-    i.turn += -dz(pad.axes[0]);
-    i.boom += -dz(pad.axes[3]);
-    i.stick += dz(pad.axes[2]);
-    const a = pad.buttons[0] && pad.buttons[0].pressed;
-    action = action || a;
-    if (pad.buttons[1] && pad.buttons[1].pressed) i.swing += 1;
-    if (pad.buttons[2] && pad.buttons[2].pressed) i.swing -= 1;
+    i.drive += -deadzone(pad.axes[1]);
+    i.turn += -deadzone(pad.axes[0]);
+    i.boom += -deadzone(pad.axes[3]);
+    i.stick += deadzone(pad.axes[2]);
+    i.dig = i.dig || !!(pad.buttons[0] && pad.buttons[0].pressed);   // A: graben
+    i.dump = i.dump || !!(pad.buttons[1] && pad.buttons[1].pressed); // B: abladen
+    if (pad.buttons[4] && pad.buttons[4].pressed) i.swing += 1;      // LB: links
+    if (pad.buttons[5] && pad.buttons[5].pressed) i.swing -= 1;      // RB: rechts
   }
-  i.dig = action && !prevA;   // Flanke: einmal pro Druck
-  prevA = action;
+  i.drive = clamp(i.drive, -1, 1);
+  i.turn = clamp(i.turn, -1, 1);
+  i.boom = clamp(i.boom, -1, 1);
+  i.stick = clamp(i.stick, -1, 1);
+  i.swing = clamp(i.swing, -1, 1);
   return i;
+}
+
+// ---------- Simulation ----------
+const tipW = new THREE.Vector3();
+
+function update(dt, inp) {
+  // Fahren und Lenken
+  heading += inp.turn * 0.9 * dt;
+  const v = inp.drive * 2.2 * dt;
+  chassis.position.x = clamp(chassis.position.x + Math.sin(heading) * v, 4, WORLD - 4);
+  chassis.position.z = clamp(chassis.position.z + Math.cos(heading) * v, 4, WORLD - 4);
+  chassis.position.y = heightAt(chassis.position.x, chassis.position.z);
+  chassis.rotation.y = heading;
+
+  // Oberwagen und Ausleger
+  swing += inp.swing * 0.6 * dt;
+  upper.rotation.y = swing;
+  boomAngle = clamp(boomAngle + inp.boom * 0.8 * dt, -0.6, 1.3);
+  boomPivot.rotation.x = boomAngle;
+  stickAngle = clamp(stickAngle + inp.stick * 1.0 * dt, -2.4, 0.4);
+  stickPivot.rotation.x = stickAngle;
+
+  scene.updateMatrixWorld(true);
+  tip.getWorldPosition(tipW);
+  const gh = heightAt(tipW.x, tipW.z);
+  tipClearance = tipW.y - gh;
+  const inside = tipW.x > 0 && tipW.z > 0 && tipW.x < WORLD && tipW.z < WORLD;
+
+  if (inp.dig && inside && tipClearance <= 0.25) digAt(dt, tipW.x, tipW.z);
+  if (inp.dump && inside && loadTotal() > 0) dumpAt(dt, tipW.x, tipW.z);
+
+  checkTasks();
 }
 
 // ---------- Hauptschleife ----------
 let last = performance.now();
+let meshCooldown = 0;
+let hudCooldown = 0;
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  const inp = readInput();
 
-  state.heading += inp.turn * 1.2 * dt;
-  const speed = 3.0 * inp.drive;
-  state.x += Math.sin(state.heading) * speed * dt;
-  state.z += Math.cos(state.heading) * speed * dt;
-  state.x = Math.min(SIZE - 3, Math.max(3, state.x));
-  state.z = Math.min(SIZE - 3, Math.max(3, state.z));
+  update(dt, readInput());
 
-  state.boomAngle = Math.min(0.2, Math.max(-1.2, state.boomAngle + inp.boom * 0.8 * dt));
-  state.stickAngle = Math.min(0.2, Math.max(-2.2, state.stickAngle + inp.stick * 1.0 * dt));
-  state.swing += inp.swing * 0.8 * dt;
-
-  updateArm();
-
-  if (inp.dig) {
-    // Voll beladen -> Abladen, sonst graben
-    if (state.load >= MAX_LOAD) dumpAt(); else digAt();
-    rebuildMesh();
-    refreshHud();
+  meshCooldown -= dt;
+  if (terrainDirty && meshCooldown <= 0) {
+    rebuildTerrain();
+    terrainDirty = false;
+    meshCooldown = 0.08;
   }
 
-  const camDist = 9, camH = 5;
-  const bx = state.x - Math.sin(state.heading) * camDist;
-  const bz = state.z - Math.cos(state.heading) * camDist;
-  camera.position.set(bx, camH, bz);
-  camera.lookAt(state.x, 1.5, state.z);
+  hudCooldown -= dt;
+  if (hudCooldown <= 0) {
+    updateHud();
+    hudCooldown = 0.15;
+  }
+
+  sun.position.set(chassis.position.x + 25, 45, chassis.position.z + 20);
+  sun.target.position.copy(chassis.position);
 
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
@@ -312,8 +542,8 @@ window.addEventListener('resize', () => {
 
 document.getElementById('go').addEventListener('click', () => {
   document.getElementById('start').remove();
-  refreshHud();
-  updateArm();
+  updateHud();
+  last = performance.now();
   requestAnimationFrame(frame);
 });
 
