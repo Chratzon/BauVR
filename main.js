@@ -20,6 +20,21 @@ const TINT = {
   untergrund: new THREE.Color(0xa58d68),
 };
 
+// Steuerung: false = ISO (Europa, Standard), true = SAE (USA)
+const SAE_PATTERN = false;
+
+// Bagger-Geometrie und Grenzen (Meter / Radiant, vereinfacht nach einem Kettenbagger ~20 t)
+const BOOM_LEN = 4.2;
+const STICK_LEN = 2.6;
+const LIMIT = {
+  boom: [-0.9, 0.75],      // Ausleger: tief unter Gelände bis hochgezogen (positiv = hoch)
+  stick: [0.09, 2.27],     // Stiel relativ zum Ausleger: gestreckt (~175°) bis eingeklappt (~50° Winkel)
+  bucket: [-1.2, 2.2],     // Löffel: nach außen (Kippen) bis eingerollt
+};
+const RATE = { boom: 0.6, stick: 0.9, bucket: 1.2, swing: 0.6 };
+const TRACK_SPEED = 2.0;   // m/s pro Raupe bei voller Auslenkung
+const TRACK_TURN = 0.25;   // Drehrate beim Wenden auf der Stelle
+
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---------- Renderer / Szene ----------
@@ -246,8 +261,6 @@ const crownMat = new THREE.MeshStandardMaterial({ color: 0x2f5a2c, roughness: 1 
 for (let i = 0; i < 40; i++) {
   const a = Math.random() * Math.PI * 2;
   const r = 90 + Math.random() * 120;
-  const x = WORLD / 2 + Math.cos(a) * r;
-  const z = WORLD / 2 + Math.sin(a) * r;
   const tree = new THREE.Group();
   const trunk = new THREE.Mesh(trunkGeo, trunkMat);
   trunk.position.y = 1.5;
@@ -255,7 +268,7 @@ for (let i = 0; i < 40; i++) {
   crown.position.y = 5.5;
   trunk.castShadow = crown.castShadow = true;
   tree.add(trunk, crown);
-  tree.position.set(x, -0.8, z);
+  tree.position.set(WORLD / 2 + Math.cos(a) * r, -0.8, WORLD / 2 + Math.sin(a) * r);
   scene.add(tree);
 }
 
@@ -268,62 +281,64 @@ function addBox(parent, size, pos, mat, cast = false) {
   return m;
 }
 
-// ---------- Bagger ----------
+// ---------- Kettenbagger ----------
+// Koordinaten: Z = Fahrtrichtung, Y = oben, X = rechts. Ursprung Fahrwerk = Gelände.
 const yellow = new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.5, metalness: 0.1 });
 const dark = new THREE.MeshStandardMaterial({ color: 0x25282d, roughness: 0.9 });
-const dash = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.7 });
 const steel = new THREE.MeshStandardMaterial({ color: 0x8a9199, roughness: 0.4, metalness: 0.6 });
+const hydraulic = new THREE.MeshStandardMaterial({ color: 0x1d1f23, roughness: 0.6, metalness: 0.4 });
 
-const chassis = new THREE.Group();     // Fahrwerk (dreht mit Fahrtrichtung)
-addBox(chassis, [0.7, 0.7, 4.2], [-1.25, 0.35, 0], dark, true);
-addBox(chassis, [0.7, 0.7, 4.2], [1.25, 0.35, 0], dark, true);
-addBox(chassis, [2.2, 0.5, 3.4], [0, 0.85, 0], dark, true);
+// Fahrwerk: Raupen links und rechts, Unterwagen
+const chassis = new THREE.Group();
+addBox(chassis, [0.7, 0.7, 4.2], [-1.25, 0.35, 0], dark, true);   // linke Raupe
+addBox(chassis, [0.7, 0.7, 4.2], [1.25, 0.35, 0], dark, true);    // rechte Raupe
+addBox(chassis, [2.2, 0.5, 3.4], [0, 0.85, 0], dark, true);       // Unterwagen
+const trackRollers = [];
+for (const side of [-1.25, 1.25]) {
+  for (let i = -1; i <= 1; i++) {
+    addBox(chassis, [0.08, 0.08, 0.08], [side, 0.1, i * 1.2], steel);
+  }
+}
 
-const upper = new THREE.Group();       // Oberwagen (schwenkt)
+// Oberwagen (Drehkranz): schwenkt um die Hochachse
+const upper = new THREE.Group();
 upper.position.y = 1.1;
 chassis.add(upper);
-addBox(upper, [2.3, 0.9, 2.9], [0, 0.45, -0.2], yellow, true);
-addBox(upper, [2.0, 0.6, 1.6], [0, 1.2, -0.8], yellow, true);   // Motorhaube
-addBox(upper, [2.3, 0.9, 0.8], [0, 0.5, -1.9], dark, true);      // Gegengewicht
-addBox(upper, [1.6, 1.3, 1.5], [-0.6, 1.9, 0.5], yellow, true);  // Kabine (von innen unsichtbar)
+addBox(upper, [2.3, 0.8, 2.6], [0, 0.4, -0.8], yellow, true);      // Oberwagen-Rumpf, Heck bis Kabinenfront
+addBox(upper, [1.9, 0.5, 1.2], [0.2, 1.05, -1.5], yellow, true);   // Motorhaube
+addBox(upper, [2.3, 0.9, 0.9], [0, 0.5, -2.45], dark, true);       // Gegengewicht
+addBox(upper, [1.5, 1.6, 1.5], [-0.6, 1.6, 0.45], yellow, true);   // Kabine (von innen unsichtbar)
 
-// Ausleger-Kette: Ausleger -> Stiel -> Löffel
-const boomPivot = new THREE.Group();
-boomPivot.position.set(0.45, 1.5, 1.0);
+// Ausleger-Kette: Ausleger -> Stiel -> Löffel. Gelenke sitzen rechts vorne am Oberwagen.
+const boomPivot = new THREE.Group();          // Auslegerfuß (Gelenk am Oberwagen)
+boomPivot.position.set(0.6, 0.5, 0.9);
 upper.add(boomPivot);
-addBox(boomPivot, [0.4, 0.4, 3.2], [0, 0, 1.6], yellow, true);
+addBox(boomPivot, [0.45, 0.45, BOOM_LEN], [0, 0, BOOM_LEN / 2], yellow, true);
+addBox(boomPivot, [0.25, 0.25, 1.6], [0.35, 0.4, BOOM_LEN * 0.4], hydraulic, true); // Hydraulikzylinder (optisch)
 
-const stickPivot = new THREE.Group();
-stickPivot.position.set(0, 0, 3.2);
+const stickPivot = new THREE.Group();         // Stielgelenk am Auslegerende
+stickPivot.position.set(0, 0, BOOM_LEN);
 boomPivot.add(stickPivot);
-addBox(stickPivot, [0.3, 0.3, 2.6], [0, 0, 1.3], steel, true);
+addBox(stickPivot, [0.35, 0.35, STICK_LEN], [0, 0, STICK_LEN / 2], steel, true);
 
-const bucketPivot = new THREE.Group();
-bucketPivot.position.set(0, 0, 2.6);
-bucketPivot.rotation.x = 0.4;
+const bucketPivot = new THREE.Group();        // Löffelgelenk am Stielende
+bucketPivot.position.set(0, 0, STICK_LEN);
 stickPivot.add(bucketPivot);
-addBox(bucketPivot, [0.9, 0.6, 0.9], [0, -0.25, 0.4], steel, true);
-const tip = new THREE.Object3D();        // Schneidkante des Löffels
-tip.position.set(0, -0.6, 0.9);
+addBox(bucketPivot, [0.9, 0.55, 0.8], [0, -0.2, 0.35], steel, true);
+const tip = new THREE.Object3D();             // Schneidkante des Löffels
+tip.position.set(0, -0.6, 0.85);
 bucketPivot.add(tip);
 
-// Kabinenansicht: Kamera sitzt im Führerhaus, Blick nach vorn
+// Kabinenansicht: Kamera sitzt im Führerhaus, Blick nach vorne-unten
 const cabAnchor = new THREE.Group();
-cabAnchor.position.set(-0.6, 1.7, 0.2);
+cabAnchor.position.set(-0.6, 1.6, 0.4);       // Augenhöhe des Fahrers im Oberwagen
 upper.add(cabAnchor);
+camera.rotation.order = 'YXZ';
+camera.rotation.set(-0.45, Math.PI, 0);       // ~26° nach unten geneigt, Blick nach vorn
 cabAnchor.add(camera);
-camera.position.set(0, 0, 0);
-camera.rotation.set(0, Math.PI, 0);
-
-// Innenausstattung als Kinder der Kamera (Blick durch die Scheibe)
-const interior = new THREE.Group();
-camera.add(interior);
-addBox(interior, [0.12, 1.3, 0.12], [0.95, -0.1, -0.9], dash);     // A-Säulen
-addBox(interior, [0.12, 1.3, 0.12], [-0.95, -0.1, -0.9], dash);
-addBox(interior, [2.1, 0.12, 0.12], [0, 0.5, -0.9], dash);         // Dachholm
-addBox(interior, [2.1, 0.24, 0.6], [0, -0.42, -0.8], dash);        // Armaturenbrett
-addBox(interior, [0.35, 0.12, 0.5], [-0.55, -0.3, -0.6], dash);    // Konsolen
-addBox(interior, [0.35, 0.12, 0.5], [0.55, -0.3, -0.6], dash);
+// Nur zwei A-Säulen am Rand, damit die Sicht nach unten frei bleibt
+addBox(camera, [0.12, 1.2, 0.12], [0.95, 0, -0.8], dark);
+addBox(camera, [0.12, 1.2, 0.12], [-0.95, 0, -0.8], dark);
 
 scene.add(chassis);
 
@@ -335,8 +350,9 @@ const loadTotal = () => LAYERS.reduce((s, L) => s + load[L], 0);
 
 let heading = 0;
 let swing = 0;
-let boomAngle = 0.7;   // positiv = Ausleger nach unten
-let stickAngle = -0.4; // positiv = Stiel nach unten
+let boomElev = 0.1;     // Ausleger über Horizont (rad, positiv = hoch)
+let stickRel = 0.8;     // Stiel relativ zum Ausleger (rad, positiv = eingeklappt)
+let bucketRel = 0.6;    // Löffel relativ zum Stiel (rad, positiv = eingerollt)
 let tipClearance = 0;
 
 chassis.position.set(WORLD / 2, 0, WORLD / 2 - 14);
@@ -435,38 +451,63 @@ addEventListener('blur', () => keys.clear());
 
 const deadzone = v => (Math.abs(v) < 0.12 ? 0 : v);
 
+// Liefert Befehle als Werte zwischen -1 und 1:
+// tl/tr = Raupe links/rechts vor (+) / zurück (-)
+// swing = Oberwagen rechts (+)
+// boom = Ausleger hoch (+)
+// stick = Stiel ausfahren (+)
+// bucket = Löffel einrollen (+), kippen/ausschütten (-)
 function readInput() {
-  const i = { drive: 0, turn: 0, boom: 0, stick: 0, swing: 0, dig: false, dump: false };
-  if (keys.has('arrowup')) i.drive += 1;
-  if (keys.has('arrowdown')) i.drive -= 1;
-  if (keys.has('arrowleft')) i.turn += 1;
-  if (keys.has('arrowright')) i.turn -= 1;
-  if (keys.has('w')) i.boom += 1;
-  if (keys.has('s')) i.boom -= 1;
-  if (keys.has('a')) i.stick -= 1;
-  if (keys.has('d')) i.stick += 1;
-  if (keys.has('q')) i.swing += 1;
-  if (keys.has('e')) i.swing -= 1;
+  const i = { tl: 0, tr: 0, swing: 0, boom: 0, stick: 0, bucket: 0, dig: false, dump: false };
+
+  // Tastatur: Pfeile fahren, A/D Oberwagen, W/S Stiel, I/K Ausleger, J/L Löffel
+  if (keys.has('arrowup')) { i.tl += 1; i.tr += 1; }
+  if (keys.has('arrowdown')) { i.tl -= 1; i.tr -= 1; }
+  if (keys.has('arrowleft')) { i.tl -= 1; i.tr += 1; }
+  if (keys.has('arrowright')) { i.tl += 1; i.tr -= 1; }
+  if (keys.has('a')) i.swing -= 1;
+  if (keys.has('d')) i.swing += 1;
+  if (keys.has('w')) i.stick += 1;
+  if (keys.has('s')) i.stick -= 1;
+  if (keys.has('k')) i.boom += 1;
+  if (keys.has('i')) i.boom -= 1;
+  if (keys.has('j')) i.bucket += 1;
+  if (keys.has('l')) i.bucket -= 1;
   i.dig = keys.has(' ');
   i.dump = keys.has('b');
 
+  // Gamepad
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const pad = pads && pads[0];
   if (pad) {
-    i.drive += -deadzone(pad.axes[1]);
-    i.turn += -deadzone(pad.axes[0]);
-    i.boom += -deadzone(pad.axes[3]);
-    i.stick += deadzone(pad.axes[2]);
-    i.dig = i.dig || !!(pad.buttons[0] && pad.buttons[0].pressed);   // A: graben
-    i.dump = i.dump || !!(pad.buttons[1] && pad.buttons[1].pressed); // B: abladen
-    if (pad.buttons[4] && pad.buttons[4].pressed) i.swing += 1;      // LB: links
-    if (pad.buttons[5] && pad.buttons[5].pressed) i.swing -= 1;      // RB: rechts
+    const ax = n => deadzone(pad.axes[n] || 0);
+    const btn = n => (pad.buttons[n] ? pad.buttons[n].value : 0);
+    // Fahren: L2/R2 = Raupe vor, L1/R1 = Raupe zurück (Kipphebel-Prinzip)
+    i.tl += btn(6) - btn(4);
+    i.tr += btn(7) - btn(5);
+    // Arm-Joysticks nach ISO (Standard in Europa)
+    i.swing += ax(0);                                 // linker Stick links/rechts: Drehkranz
+    const leftY = -ax(1);                             // linker Stick vor: Stiel ausfahren
+    const rightY = ax(3);                             // rechter Stick zurück: Ausleger hoch
+    const rightX = ax(2);                             // rechter Stick rechts: Löffel einrollen
+    if (SAE_PATTERN) {
+      i.boom += leftY;                                // SAE: links = Ausleger
+      i.stick += rightY * -1;                         // SAE: rechts = Stiel
+    } else {
+      i.stick += leftY;
+      i.boom += rightY;
+    }
+    i.bucket += rightX;
+    i.dig = i.dig || btn(0) > 0.5;                    // A: graben
+    i.dump = i.dump || btn(1) > 0.5;                  // B: abladen
   }
-  i.drive = clamp(i.drive, -1, 1);
-  i.turn = clamp(i.turn, -1, 1);
+
+  i.tl = clamp(i.tl, -1, 1);
+  i.tr = clamp(i.tr, -1, 1);
+  i.swing = clamp(i.swing, -1, 1);
   i.boom = clamp(i.boom, -1, 1);
   i.stick = clamp(i.stick, -1, 1);
-  i.swing = clamp(i.swing, -1, 1);
+  i.bucket = clamp(i.bucket, -1, 1);
   return i;
 }
 
@@ -474,21 +515,27 @@ function readInput() {
 const tipW = new THREE.Vector3();
 
 function update(dt, inp) {
-  // Fahren und Lenken
-  heading += inp.turn * 0.9 * dt;
-  const v = inp.drive * 2.2 * dt;
+  // Fahren: Raupen getrennt, gleiche Richtung = geradeaus, gegenläufig = auf der Stelle drehen
+  const vl = inp.tl * TRACK_SPEED;
+  const vr = inp.tr * TRACK_SPEED;
+  heading += (vl - vr) * TRACK_TURN * dt;
+  const v = ((vl + vr) / 2) * dt;
   chassis.position.x = clamp(chassis.position.x + Math.sin(heading) * v, 4, WORLD - 4);
   chassis.position.z = clamp(chassis.position.z + Math.cos(heading) * v, 4, WORLD - 4);
   chassis.position.y = heightAt(chassis.position.x, chassis.position.z);
   chassis.rotation.y = heading;
 
-  // Oberwagen und Ausleger
-  swing += inp.swing * 0.6 * dt;
+  // Drehkranz
+  swing += inp.swing * RATE.swing * dt;
   upper.rotation.y = swing;
-  boomAngle = clamp(boomAngle + inp.boom * 0.8 * dt, -0.6, 1.3);
-  boomPivot.rotation.x = boomAngle;
-  stickAngle = clamp(stickAngle + inp.stick * 1.0 * dt, -2.4, 0.4);
-  stickPivot.rotation.x = stickAngle;
+
+  // Ausleger, Stiel, Löffel mit Grenzen (kein Überknicken)
+  boomElev = clamp(boomElev + inp.boom * RATE.boom * dt, LIMIT.boom[0], LIMIT.boom[1]);
+  stickRel = clamp(stickRel - inp.stick * RATE.stick * dt, LIMIT.stick[0], LIMIT.stick[1]);
+  bucketRel = clamp(bucketRel + inp.bucket * RATE.bucket * dt, LIMIT.bucket[0], LIMIT.bucket[1]);
+  boomPivot.rotation.x = -boomElev;
+  stickPivot.rotation.x = stickRel;
+  bucketPivot.rotation.x = bucketRel;
 
   scene.updateMatrixWorld(true);
   tip.getWorldPosition(tipW);
