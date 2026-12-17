@@ -1,15 +1,16 @@
 # Baggersim
 
-Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.3.
+Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.4.
 
 ## Stand
 
 - Kabinenansicht: Blick aus dem Führerhaus nach vorne-unten, der Boden vor den Raupen ist sichtbar
-- Kinematik: Ausleger, Stiel und Löffel mit Grenzen, der Stiel kann nicht bis hinter den Ausleger klappen
 - Fahren über zwei Raupen (Kipphebel-Prinzip), Drehkranz getrennt davon
 - Steuerung nach ISO-Schema (SAE per Schalter in `main.js` umstellbar)
 - Schichtgelände (Asphalt, Kies, Mutterboden, Untergrund) mit 0,5 m Zellen
-- Graben über die Löffelkante, Abladen auf das Gelände, Beladungsgrenze 1,2 m³
+- Graben über die Schneidkante, Abladen auf das Gelände, Beladungsgrenze 1,2 m³, Erdladung sichtbar im Löffel
+- Hydraulikzylinder und Schläuche folgen den Gelenken, Gelenkwinkel sind begrenzt
+- Erdtextur mit Klumpen, Körnung und Steinen, Raupenglieder laufen beim Fahren mit
 - Aufgabenkette: Mutterboden abtragen (40 m³), Untergrund ausheben (60 m³), Kies vom Haufen auf das Gelände bringen (20 m³)
 - Gamepad (Standard-Mapping) und Tastatur, Offline-Nutzung über Service Worker
 
@@ -32,7 +33,7 @@ Gamepad, ISO-Schema:
 
 Tastatur: Pfeile fahren, A/D Drehkranz, W/S Stiel, I/K Ausleger, J/L Löffel, Leertaste graben, B abladen.
 
-Graben funktioniert nur, wenn die Löffelkante am Boden oder darunter ist. Die HUD-Zeile zeigt den Abstand zum Gelände.
+Graben funktioniert, wenn die Schneidkante höchstens 0,6 m über dem Gelände ist. Wird dabei eingerollt, füllt sich der Löffel schneller. Die HUD-Zeile zeigt den Abstand zum Gelände und die Ladung.
 
 ## Lokal testen
 
@@ -46,7 +47,7 @@ Danach `http://localhost:8000` öffnen. Der Service Worker braucht HTTPS oder lo
 
 GitHub Pages: unter Settings → Pages den Branch `main` und den Ordner `/ (root)` wählen. Erreichbar unter `https://chratzon.github.io/BauVR/`.
 
-Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v3`), sonst sieht der Browser die alte Version.
+Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v4`), sonst sieht der Browser die alte Version.
 
 ## Lizenz
 
