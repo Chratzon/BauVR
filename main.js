@@ -439,19 +439,23 @@ const bucketPivot = new THREE.Group();               // Löffelgelenk am Stielen
 bucketPivot.position.set(0, 0, STICK_LEN);
 stickPivot.add(bucketPivot);
 addCyl(bucketPivot, 0.12, 0.7, [0, 0, 0], steel, 'x');
-// Löffel: offene Schale mit Rücken, Boden, Seitenwänden und Zähnen
-addBox(bucketPivot, [0.9, 0.5, 0.06], [0, -0.25, -0.03], steel, true);     // Rückwand
-addBox(bucketPivot, [0.9, 0.06, 0.95], [0, -0.5, 0.45], steel, true);      // Boden
-addBox(bucketPivot, [0.06, 0.5, 0.95], [0.45, -0.25, 0.45], steel, true);  // Seitenwand links
-addBox(bucketPivot, [0.06, 0.5, 0.95], [-0.45, -0.25, 0.45], steel, true); // Seitenwand rechts
-for (let i = -2; i <= 2; i++) addBox(bucketPivot, [0.1, 0.12, 0.1], [i * 0.19, -0.58, 0.98], dark, true); // Zähne
+// Löffel: Schale mit Boden, Seitenwänden und Schneide vorne unten. Die Öffnung zeigt
+// vom Boden weg nach oben-hinten zum Stiel. Keine Rückwand am Stielgelenk.
+const bucketFloor = addBox(bucketPivot, [0.9, 0.06, 1.0], [0, -0.5, 0.5], steel, true);
+bucketFloor.rotation.x = -0.12;
+const bucketSideL = addBox(bucketPivot, [0.06, 0.62, 1.05], [0.45, -0.2, 0.5], steel, true);
+bucketSideL.rotation.x = -0.25;
+const bucketSideR = addBox(bucketPivot, [0.06, 0.62, 1.05], [-0.45, -0.2, 0.5], steel, true);
+bucketSideR.rotation.x = -0.25;
+addBox(bucketPivot, [0.9, 0.14, 0.08], [0, -0.56, 1.03], steel, true);     // Schneidleiste
+for (let i = -2; i <= 2; i++) addBox(bucketPivot, [0.1, 0.12, 0.1], [i * 0.19, -0.66, 1.08], dark, true); // Zähne
 const tip = new THREE.Object3D();                    // Schneidkante (Mitte der Zahnreihe)
-tip.position.set(0, -0.58, 1.0);
+tip.position.set(0, -0.66, 1.1);
 bucketPivot.add(tip);
 // Erdladung im Löffel (Größe folgt der Ladung)
 const loadMat = new THREE.MeshStandardMaterial({ color: 0x6b4e33, roughness: 1 });
-const loadMesh = new THREE.Mesh(new THREE.BoxGeometry(0.78, 1, 0.9), loadMat);
-loadMesh.position.set(0, -0.47, 0.45);
+const loadMesh = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1, 0.95), loadMat);
+loadMesh.position.set(0, -0.44, 0.5);
 loadMesh.visible = false;
 bucketPivot.add(loadMesh);
 
@@ -495,6 +499,12 @@ function updateCylinders() {
   }
 }
 
+// Details am Oberwagen: Rundumleuchte, Außenspiegel, Geländer, Tritte
+const beaconMat = new THREE.MeshStandardMaterial({ color: 0xff7a00, emissive: 0xff5500, emissiveIntensity: 0.5 });
+addCyl(upper, 0.12, 0.12, [CAB_X, 2.5, 0.2], beaconMat);
+addBox(upper, [0.06, 0.3, 0.2], [CAB_X + 0.8, 1.7, 0.7], dark);          // Außenspiegel
+for (const x of [-1.1, 1.1]) for (const z of [-1.2, 0.3]) addCyl(upper, 0.015, 0.35, [x, 1.1, z], steel); // Geländerpfosten
+addBox(upper, [0.4, 0.06, 0.5], [1.2, 0.1, 0.2], dark, true);            // Tritt am Oberwagen
 // Hydraulikschläuche vom Oberwagen zum Auslegerfuß
 addHose(upper, [[-0.4, 0.75, -0.4], [-0.65, 0.85, -0.05], [-0.7, 0.95, 0.25], [-0.6, 0.9, 0.55], [-0.32, 0.55, 0.8]], 0.03, hoseMat);
 addHose(upper, [[-0.2, 0.75, -0.4], [-0.5, 0.8, -0.1], [-0.55, 0.8, 0.2]], 0.025, hoseMat);
@@ -512,6 +522,38 @@ addBox(camera, [0.12, 1.2, 0.12], [-0.95, 0, -0.8], dark);
 
 scene.add(chassis);
 
+// ---------- LKW zum Beladen (steht rechts neben dem Bagger) ----------
+const TRUCK = { x: 33, z: 26, halfW: 1.1, halfL: 2.8, bedTop: 1.05, cap: 12 };
+const BED_Z = TRUCK.z - 0.4;
+let truckLoad = 0;
+let truckDelivered = 0;
+const truckGroup = new THREE.Group();
+truckGroup.position.set(TRUCK.x, 0, TRUCK.z);
+scene.add(truckGroup);
+const truckPaint = new THREE.MeshStandardMaterial({ color: 0x2f6f9a, roughness: 0.45, metalness: 0.2 });
+addBox(truckGroup, [2.2, 0.5, 6.8], [0, 0.75, 0], dark, true);             // Fahrgestell
+for (const sx of [-1.1, 1.1]) for (const z of [-2.2, 0, 2.2]) addCyl(truckGroup, 0.5, 0.35, [sx, 0.5, z], rubber, 'x');
+addBox(truckGroup, [2.2, 1.6, 1.8], [0, 1.7, 2.6], truckPaint, true);      // Fahrerhaus
+addBox(truckGroup, [1.9, 0.7, 0.04], [0, 2.0, 3.52], glass);
+addBox(truckGroup, [2.4, 0.08, 6.0], [0, 1.0, -0.4], dark, true);          // Mulde: Boden
+addBox(truckGroup, [0.1, 0.9, 6.0], [1.2, 1.5, -0.4], truckPaint, true);   // Mulde: Seitenwände
+addBox(truckGroup, [0.1, 0.9, 6.0], [-1.2, 1.5, -0.4], truckPaint, true);
+addBox(truckGroup, [2.4, 0.9, 0.1], [0, 1.5, -3.4], truckPaint, true);     // Mulde: Heckklappe
+const truckFill = addBox(truckGroup, [2.3, 1, 5.8], [0, 1.05, -0.4], loadMat);
+truckFill.visible = false;
+
+function inTruckBed(x, z) {
+  return Math.abs(x - TRUCK.x) <= TRUCK.halfW && Math.abs(z - BED_Z) <= TRUCK.halfL;
+}
+
+function updateTruckVisual() {
+  if (truckLoad <= 0.01) { truckFill.visible = false; return; }
+  truckFill.visible = true;
+  const h = clamp(truckLoad / TRUCK.cap, 0.03, 1) * 0.7;
+  truckFill.scale.y = h;
+  truckFill.position.y = TRUCK.bedTop + h / 2;
+}
+
 // ---------- Zustand ----------
 const load = { asphalt: 0, kies: 0, mutterboden: 0, untergrund: 0 };
 const removed = { asphalt: 0, kies: 0, mutterboden: 0, untergrund: 0 };
@@ -522,7 +564,7 @@ let heading = 0;
 let swing = 0;
 let boomElev = 0.1;     // Ausleger über Horizont (rad, positiv = hoch)
 let stickRel = 0.5;     // Stiel relativ zum Ausleger (rad, positiv = eingeklappt)
-let bucketRel = 0.6;    // Löffel relativ zum Stiel (rad, positiv = eingerollt)
+let bucketRel = 0.3;    // Löffel relativ zum Stiel (rad, positiv = eingerollt)
 let tipClearance = 0;
 
 chassis.position.set(WORLD / 2, 0, WORLD / 2 - 14);
@@ -530,6 +572,7 @@ chassis.position.set(WORLD / 2, 0, WORLD / 2 - 14);
 // ---------- Aufgaben ----------
 const tasks = [
   { name: 'Mutterboden abtragen', goal: 40, pay: 300, progress: () => removed.mutterboden },
+  { name: 'Aushub in den LKW laden (12 m³)', goal: 12, pay: 500, progress: () => truckDelivered },
   { name: 'Untergrund ausheben', goal: 60, pay: 600, progress: () => removed.untergrund },
   { name: 'Kies vom Haufen auf das Gelände bringen', goal: 20, pay: 900, progress: () => dumped.kies },
 ];
@@ -552,7 +595,7 @@ function updateHud() {
     ? `${t.name}: ${t.progress().toFixed(1)} / ${t.goal} m³`
     : 'Alle Aufgaben erledigt';
   const dom = dominantLoad();
-  infoEl.textContent = `Löffel ${tipClearance.toFixed(2)} m über Gelände · Ladung ${loadTotal().toFixed(2)} / ${MAX_LOAD} m³${dom ? ` (${LABEL[dom]})` : ''}`;
+  infoEl.textContent = `Löffel ${tipClearance.toFixed(2)} m über Gelände · Ladung ${loadTotal().toFixed(2)} / ${MAX_LOAD} m³${dom ? ` (${LABEL[dom]})` : ''} · LKW ${truckLoad.toFixed(1)} / ${TRUCK.cap} m³`;
 }
 
 function updateLoadVisual() {
@@ -560,8 +603,8 @@ function updateLoadVisual() {
   if (total <= 0.005) { loadMesh.visible = false; return; }
   loadMesh.visible = true;
   const f = clamp(total / MAX_LOAD, 0.02, 1);
-  loadMesh.scale.y = f * 0.36;
-  loadMesh.position.y = -0.47 + f * 0.18;
+  loadMesh.scale.y = f * 0.42;
+  loadMesh.position.y = -0.44 + f * 0.19;
   loadMat.color.copy(TINT[dominantLoad()]);
 }
 
@@ -599,12 +642,25 @@ function digAt(dt, x, z) {
   terrainDirty = true;
 }
 
-function dumpAt(dt, x, z) {
+function dumpAt(dt, x, y, z) {
   const total = loadTotal();
   if (total <= 0) return;
+  const frac = Math.min(1, (DUMP_RATE * dt) / total);
+  // Über der Mulde: Material geht auf den LKW
+  if (inTruckBed(x, z) && y > TRUCK.bedTop - 0.1) {
+    let amount = 0;
+    for (const L of LAYERS) {
+      const a = load[L] * frac;
+      load[L] -= a;
+      amount += a;
+    }
+    truckLoad += amount;
+    truckDelivered += amount;
+    if (truckLoad >= TRUCK.cap) truckLoad = 0;   // voll: LKW fährt ab, kommt leer zurück
+    return;
+  }
   const cells = cellsInRadius(x, z, DUMP_RADIUS);
   if (!cells.length) return;
-  const frac = Math.min(1, (DUMP_RATE * dt) / total);
   for (const L of LAYERS) {
     const amount = load[L] * frac;
     if (amount <= 0) continue;
@@ -732,7 +788,7 @@ function update(dt, inp) {
   if (inp.dig && inside && tipClearance <= 0.6) {
     digAt(dt * (0.35 + 0.65 * Math.max(0, inp.bucket)), tipW.x, tipW.z);
   }
-  if (inp.dump && inside && loadTotal() > 0) dumpAt(dt, tipW.x, tipW.z);
+  if (inp.dump && inside && loadTotal() > 0) dumpAt(dt, tipW.x, tipW.y, tipW.z);
 
   checkTasks();
 }
@@ -749,6 +805,8 @@ function frame(now) {
   update(dt, readInput());
   updateCylinders();
   updateLoadVisual();
+  updateTruckVisual();
+  beaconMat.emissiveIntensity = 0.3 + 0.7 * Math.max(0, Math.sin(now * 0.008));
   if (externalView) updateExternalCam();
 
   meshCooldown -= dt;

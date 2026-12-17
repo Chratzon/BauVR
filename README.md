@@ -1,6 +1,6 @@
 # Baggersim
 
-Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.4.
+Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.5.
 
 ## Stand
 
@@ -11,7 +11,8 @@ Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.4.
 - Graben über die Schneidkante, Abladen auf das Gelände, Beladungsgrenze 1,2 m³, Erdladung sichtbar im Löffel
 - Hydraulikzylinder und Schläuche folgen den Gelenken, Gelenkwinkel sind begrenzt
 - Erdtextur mit Klumpen, Körnung und Steinen, Raupenglieder laufen beim Fahren mit
-- Aufgabenkette: Mutterboden abtragen (40 m³), Untergrund ausheben (60 m³), Kies vom Haufen auf das Gelände bringen (20 m³)
+- LKW rechts neben dem Bagger: Den Aushub über der Mulde abladen, 12 m³ bringen die Aufgabe. Außerhalb der Mulde wird auf den Boden geschüttet
+- Aufgabenkette: Mutterboden abtragen (40 m³), Aushub in den LKW laden (12 m³), Untergrund ausheben (60 m³), Kies vom Haufen auf das Gelände bringen (20 m³)
 - Gamepad (Standard-Mapping) und Tastatur, Offline-Nutzung über Service Worker
 
 Noch nicht enthalten: Stereo-/VR-Rendering, Walze, Fertiger, Betonpumpe, Kran, Verdichtung, Bewertung nach Güte, Speichern.
@@ -47,7 +48,7 @@ Danach `http://localhost:8000` öffnen. Der Service Worker braucht HTTPS oder lo
 
 GitHub Pages: unter Settings → Pages den Branch `main` und den Ordner `/ (root)` wählen. Erreichbar unter `https://chratzon.github.io/BauVR/`.
 
-Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v4`), sonst sieht der Browser die alte Version.
+Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v5`), sonst sieht der Browser die alte Version.
 
 ## Lizenz
 

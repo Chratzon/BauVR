@@ -1,4 +1,4 @@
-const CACHE = 'baggersim-v4';
+const CACHE = 'baggersim-v5';
 const ASSETS = [
   './',
   './index.html',
