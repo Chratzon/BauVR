@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const VERSION = 'v0.6';
+const VERSION = 'v0.7';
 
 // ---------- Konfiguration ----------
 const N = 160;                 // Rasterzellen pro Seite
@@ -765,6 +765,44 @@ monitor.rotation.y = Math.PI + 0.35;
 cabAnchor.add(monitor);
 addBox(cabAnchor, [0.27, 0.18, 0.02], [-0.355, -0.36, 0.695], dark).rotation.y = 0.35;
 
+// Kabineninnenraum für den Rundumblick (VR): Boden, Dachhimmel, Rückwand, Sitz, Konsolen mit Joysticks
+const interiorMat = new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.9 });
+const headliner = new THREE.MeshStandardMaterial({ color: 0x8b8f94, roughness: 0.95 });
+const seatMat = new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.95 });
+const redMat = new THREE.MeshStandardMaterial({ color: 0xc0151a, roughness: 0.5 });
+addBox(cabAnchor, [0.94, 0.04, 1.66], [0, -1.21, -0.04], rubber);            // Boden
+addBox(cabAnchor, [0.94, 0.04, 1.66], [0, 0.5, -0.04], headliner);           // Dachhimmel
+addBox(cabAnchor, [0.6, 0.02, 0.5], [0, 0.47, 0.3], glass);                  // Dachfenster
+addBox(cabAnchor, [0.94, 0.85, 0.04], [0, -0.8, -0.86], interiorMat);        // Rückwand unten
+addBox(cabAnchor, [0.94, 0.18, 0.04], [0, 0.41, -0.86], interiorMat);        // Rückwand oben
+addBox(cabAnchor, [0.94, 0.04, 0.04], [0, -0.37, -0.84], dark);              // Rahmen Heckscheibe
+for (const sx of [0.47, -0.47]) {
+  addBox(cabAnchor, [0.04, 0.42, 1.66], [sx, -1.0, -0.04], interiorMat);     // Seitenwand unten
+  addBox(cabAnchor, [0.06, 1.7, 0.06], [sx, -0.36, -0.84], dark);            // hintere Säulen
+  addBox(cabAnchor, [0.04, 0.06, 1.66], [sx, 0.45, -0.04], dark);            // Dachholm
+}
+addBox(cabAnchor, [0.06, 1.7, 0.06], [0.47, -0.36, -0.2], dark);             // Türsäule
+addBox(cabAnchor, [0.03, 0.04, 0.18], [0.44, -0.55, 0.1], steel);            // Türgriff innen
+addBox(cabAnchor, [0.5, 0.14, 0.5], [0, -0.82, -0.25], seatMat);             // Sitzfläche
+addBox(cabAnchor, [0.5, 0.75, 0.12], [0, -0.42, -0.55], seatMat).rotation.x = -0.15; // Lehne
+addBox(cabAnchor, [0.34, 0.2, 0.1], [0, 0.05, -0.64], seatMat);              // Kopfstütze
+addBox(cabAnchor, [0.24, 0.36, 0.24], [0, -1.02, -0.25], dark);              // Sitzunterbau
+addCyl(cabAnchor, 0.06, 0.35, [-0.4, -1.0, -0.78], redMat, 'y', false, 12);  // Feuerlöscher
+const joys = [];
+for (const sx of [0.34, -0.34]) {
+  addBox(cabAnchor, [0.16, 0.42, 0.62], [sx, -0.95, -0.15], interiorMat);    // Konsole
+  addBox(cabAnchor, [0.16, 0.05, 0.28], [sx, -0.72, -0.3], seatMat);         // Armauflage
+  for (let b = 0; b < 3; b++) addBox(cabAnchor, [0.03, 0.015, 0.03], [sx + (b - 1) * 0.04, -0.735, -0.04], b === 0 ? redMat : steel);
+  const j = new THREE.Group();
+  j.position.set(sx, -0.74, 0.07);
+  addBox(j, [0.06, 0.02, 0.06], [0, 0.005, 0], rubber);                      // Faltenbalg
+  addCyl(j, 0.012, 0.14, [0, 0.07, 0], graphite, 'y', false, 8);
+  addCyl(j, 0.028, 0.11, [0, 0.18, 0], dark, 'y', false, 10);                // Griff
+  addBox(j, [0.02, 0.01, 0.02], [0, 0.24, 0.015], redMat);                   // Taste
+  cabAnchor.add(j);
+  joys.push(j);
+}
+
 scene.add(chassis);
 
 // ---------- Kipper (Doppel-Vorderachse, Dreiachs-Hinterachse, Schüttgutmulde) ----------
@@ -1036,7 +1074,8 @@ function updateMonitor() {
   g.fillText(`Höhe ${tipClearance.toFixed(2)} m`, 20, 190);
   g.fillText(`LKW ${truckLoad.toFixed(1)} / ${TRUCK.cap} m³`, 20, 235);
   g.fillStyle = '#f2c94c';
-  g.fillText(`${money} €`, 20, 290);
+  const t = tasks[taskIndex];
+  g.fillText(`${money} €  ${t ? t.name.slice(0, 22) + ' ' + Math.floor(t.progress()) + '/' + t.goal : 'fertig'}`, 20, 290);
   monTex.needsUpdate = true;
 }
 function updateLoadVisual() {
@@ -1153,12 +1192,12 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 
 const deadzone = v => (Math.abs(v) < 0.12 ? 0 : v);
-let prevView = false;
+let prevView = false, prevVR = false, prevRec = false;
 
 // Befehle -1…1: tl/tr Kette links/rechts vor (+), swing rechts (+), boom heben (+),
 // stick ausfahren (+), bucket einrollen (+) / auskippen (-)
 function readInput() {
-  const i = { tl: 0, tr: 0, swing: 0, boom: 0, stick: 0, bucket: 0, view: false };
+  const i = { tl: 0, tr: 0, swing: 0, boom: 0, stick: 0, bucket: 0, view: false, vrToggle: false, recenter: false };
   if (keys.has('arrowup')) { i.tl += 1; i.tr += 1; }
   if (keys.has('arrowdown')) { i.tl -= 1; i.tr -= 1; }
   if (keys.has('arrowleft')) { i.tl -= 1; i.tr += 1; }
@@ -1172,6 +1211,8 @@ function readInput() {
   if (keys.has('j')) i.bucket += 1;
   if (keys.has('l')) i.bucket -= 1;
   let view = keys.has('v');
+  let vrBtn = keys.has('c');
+  let recBtn = keys.has('r');
 
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const pad = pads && Array.from(pads).find(p => p);
@@ -1191,9 +1232,15 @@ function readInput() {
     }
     i.bucket += -ax(2);                     // rechter Stick links = einrollen, rechts = auskippen
     view = view || btn(9) > 0.5;            // Start/Options: Ansicht wechseln
+    vrBtn = vrBtn || btn(8) > 0.5;          // Select/Share: VR ein/aus
+    recBtn = recBtn || btn(10) > 0.5 || btn(11) > 0.5; // Stick drücken: Blick ausrichten
   }
   i.view = view && !prevView;
   prevView = view;
+  i.vrToggle = vrBtn && !prevVR;
+  prevVR = vrBtn;
+  i.recenter = recBtn && !prevRec;
+  prevRec = recBtn;
   for (const k of ['tl', 'tr', 'swing', 'boom', 'stick', 'bucket']) i[k] = clamp(i[k], -1, 1);
   return i;
 }
@@ -1230,6 +1277,8 @@ function update(dt, inp) {
   followGround(dt);
   levers[0].rotation.x = inp.tl * 0.35;
   levers[1].rotation.x = inp.tr * 0.35;
+  joys[0].rotation.set(inp.stick * 0.3, 0, inp.swing * 0.3);     // linker Joystick
+  joys[1].rotation.set(-inp.boom * 0.3, 0, -inp.bucket * 0.3);   // rechter Joystick
 
   // Arbeitsausrüstung; beim Graben bremst der Boden die Bewegung
   const r = digResistance;
@@ -1276,6 +1325,107 @@ function updateExternalCam() {
   camera.lookAt(p.x + fx * 2, p.y + 2, p.z + fz * 2);
 }
 
+// ---------- VR: Handy in der VR-Brille ----------
+// Geteiltes Bild für beide Augen, Kopfbewegung über die Lagesensoren des Handys.
+const vr = { on: false, sensor: false, devQ: new THREE.Quaternion(), offset: Math.PI, manYaw: 0, manPitch: 0, wakeLock: null };
+const stereo = new THREE.StereoCamera();
+stereo.eyeSep = 0.064;
+const _euler = new THREE.Euler(), _q0 = new THREE.Quaternion();
+const _q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));   // Kamera schaut aus dem Bildschirm, nicht nach oben
+const _zee = new THREE.Vector3(0, 0, 1), _yOff = new THREE.Quaternion(), _fwd = new THREE.Vector3();
+let orient = { alpha: 0, beta: 90, gamma: 0 };
+let recenterSoon = false;
+const screenAngle = () => deg((screen.orientation && screen.orientation.angle) || window.orientation || 0);
+addEventListener('deviceorientation', e => {
+  if (e.alpha == null && e.beta == null) return;
+  orient = { alpha: e.alpha || 0, beta: e.beta || 0, gamma: e.gamma || 0 };
+  if (!vr.sensor) { vr.sensor = true; recenterSoon = true; }
+});
+function deviceQuat(out) {
+  if (vr.sensor) {
+    _euler.set(deg(orient.beta), deg(orient.alpha), -deg(orient.gamma), 'YXZ');
+    out.setFromEuler(_euler);
+    out.multiply(_q1);
+    out.multiply(_q0.setFromAxisAngle(_zee, -screenAngle()));
+  } else {
+    _euler.set(vr.manPitch, vr.manYaw, 0, 'YXZ');   // ohne Sensor: Blick per Ziehen mit Finger/Maus
+    out.setFromEuler(_euler);
+  }
+  return out;
+}
+// Aktuelle Blickrichtung wird zu "geradeaus durch die Frontscheibe"
+function recenter() {
+  deviceQuat(vr.devQ);
+  _fwd.set(0, 0, -1).applyQuaternion(vr.devQ);
+  vr.offset = Math.PI - Math.atan2(-_fwd.x, -_fwd.z);
+}
+function headQuaternion(out) {
+  deviceQuat(vr.devQ);
+  return out.copy(_yOff.setFromAxisAngle(_Y, vr.offset)).multiply(vr.devQ);
+}
+function applySize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setPixelRatio(vr.on ? Math.min(window.devicePixelRatio, 1.2) : Math.min(window.devicePixelRatio, 1.5));
+  renderer.setSize(w, h);
+  camera.aspect = vr.on ? (w / 2) / h : w / h;
+  camera.fov = vr.on ? 85 : 68;
+  camera.updateProjectionMatrix();
+}
+async function setVR(on) {
+  vr.on = on;
+  document.body.classList.toggle('vr', on);
+  applySize();
+  if (on) {
+    if (viewMode !== 'cab') setView('cab');
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        await DeviceOrientationEvent.requestPermission();   // iPhone fragt nach Bewegungsdaten
+      }
+    } catch (e) { /* abgelehnt: Blick per Ziehen */ }
+    try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen(); } catch (e) {}
+    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) {}
+    try { if (navigator.wakeLock) vr.wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+    vr.manYaw = 0; vr.manPitch = 0;
+    recenter();
+  } else {
+    try { if (vr.wakeLock) { await vr.wakeLock.release(); vr.wakeLock = null; } } catch (e) {}
+    try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (e) {}
+    if (viewMode === 'cab') camera.rotation.set(-0.45, Math.PI, 0);
+  }
+  applySize();
+}
+const _size = new THREE.Vector2();
+function renderView() {
+  if (!vr.on) { renderer.render(scene, camera); return; }
+  renderer.getSize(_size);
+  const w = _size.x, h = _size.y;
+  camera.updateMatrixWorld();
+  stereo.update(camera);
+  stereo.cameraL.layers.mask = stereo.cameraR.layers.mask = camera.layers.mask;
+  renderer.setScissorTest(true);
+  renderer.setScissor(0, 0, w / 2, h);
+  renderer.setViewport(0, 0, w / 2, h);
+  renderer.render(scene, stereo.cameraL);
+  renderer.setScissor(w / 2, 0, w / 2, h);
+  renderer.setViewport(w / 2, 0, w / 2, h);
+  renderer.render(scene, stereo.cameraR);
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, w, h);
+}
+// Ziehen = umschauen (ohne Sensor), Tippen = ausrichten (z. B. Taste an der Brille)
+let drag = null;
+canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now() }; });
+canvas.addEventListener('pointermove', e => {
+  if (!drag || !vr.on || vr.sensor) return;
+  vr.manYaw -= (e.clientX - drag.x) * 0.005;
+  vr.manPitch = clamp(vr.manPitch - (e.clientY - drag.y) * 0.005, -1.4, 1.4);
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+canvas.addEventListener('pointerup', e => {
+  if (drag && vr.on && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 10 && performance.now() - drag.t < 350) recenter();
+  drag = null;
+});
+
 // ---------- Hauptschleife ----------
 let last = performance.now();
 let meshCooldown = 0;
@@ -1287,6 +1437,8 @@ function frame(now) {
 
   const inp = readInput();
   if (inp.view) setView(viewMode === 'cab' ? 'excavator' : viewMode === 'excavator' ? 'truck' : 'cab');
+  if (inp.vrToggle) setVR(!vr.on);
+  if (inp.recenter || recenterSoon) { recenter(); recenterSoon = false; }
   update(dt, inp);
   updateCylinders();
   updateLoadVisual();
@@ -1295,6 +1447,7 @@ function frame(now) {
   relax(3000);
   beaconMat.emissiveIntensity = 0.3 + 0.7 * Math.max(0, Math.sin(now * 0.008));
   if (viewMode !== 'cab') updateExternalCam();
+  else if (vr.on) headQuaternion(camera.quaternion);
 
   meshCooldown -= dt;
   if (terrainDirty && meshCooldown <= 0) {
@@ -1312,13 +1465,14 @@ function frame(now) {
   sun.position.set(chassis.position.x + 25, 45, chassis.position.z + 20);
   sun.target.position.copy(chassis.position);
 
-  renderer.render(scene, camera);
+  renderView();
   requestAnimationFrame(frame);
 }
 
 // ---------- Testhilfen ----------
 window.__baggersimView = mode => setView(mode === true ? 'excavator' : mode === false ? 'cab' : mode);
 window.__setPose = (b, s, k) => { boomElev = b; stickRel = s; bucketRel = k; };
+window.__vr = () => ({ on: vr.on, sensor: vr.sensor, offset: vr.offset, cam: camera.rotation.toArray().slice(0, 3) });
 window.__baggersim = () => ({
   version: VERSION,
   heading, swing, boomElev, stickRel, bucketRel, mouthUp, digging, spilling,
@@ -1333,19 +1487,23 @@ window.__baggersim = () => ({
 });
 
 // ---------- Start ----------
-window.addEventListener('resize', () => {
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
+window.addEventListener('resize', applySize);
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && vr.on) applySize();
 });
 
 updateMonitor();
-document.getElementById('go').addEventListener('click', () => {
+function startGame(withVR) {
   document.getElementById('start').remove();
   updateHud();
   last = performance.now();
   requestAnimationFrame(frame);
-});
+  if (withVR) setVR(true);
+}
+document.getElementById('go').addEventListener('click', () => startGame(false));
+document.getElementById('goVR').addEventListener('click', () => startGame(true));
+document.getElementById('vrBtn').addEventListener('click', () => setVR(!vr.on));
+document.getElementById('recBtn').addEventListener('click', () => recenter());
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

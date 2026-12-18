@@ -1,5 +1,5 @@
 // Netzwerk zuerst: neue Versionen kommen sofort an, offline greift der Cache
-const CACHE = 'baggersim-v6';
+const CACHE = 'baggersim-v7';
 const ASSETS = [
   './',
   './index.html',

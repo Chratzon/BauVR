@@ -1,9 +1,10 @@
 # Baggersim
 
-Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.6.
+Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.7.
 
-## Stand (v0.6)
+## Stand (v0.7)
 
+- VR-Modus für Handy in einer VR-Brille (Cardboard-Prinzip): geteiltes Bild für beide Augen, Kopfbewegung über die Lagesensoren, Rundumblick in der Kabine. Ein- und ausschaltbar, ohne Brille bleibt die normale Ansicht
 - Kabinenansicht mit Fahrhebeln, Fensterrahmen und Monitor (Ladung, Höhe, LKW, Verdienst); Außenansichten per Start/Options oder Taste V
 - Kettenbagger ca. 22 t: geknickter Monoblock-Ausleger, Stiel mit Umlenkhebel, Hydraulikzylinder und Schläuche, Gegengewicht, Geländer, Laufwerk mit Antriebs- und Leitrad
 - Löffel als Schale mit Zähnen, Öffnung zur Kabine
@@ -15,7 +16,7 @@ Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.6.
 - Absteckung der Baugrube, Baucontainer, Halle
 - Aufgabenkette: Mutterboden abtragen (30 m³), Aushub in den LKW laden (12 m³), Untergrund ausheben (40 m³), Kies vom Haufen auf das Gelände bringen (15 m³)
 
-Noch nicht enthalten: Stereo-/VR-Rendering, Walze, Fertiger, Betonpumpe, Kran, Verdichtung, Bewertung nach Güte, Speichern.
+Noch nicht enthalten: Linsenentzerrung für bestimmte Brillen, Walze, Fertiger, Betonpumpe, Kran, Verdichtung, Bewertung nach Güte, Speichern.
 
 ## Steuerung
 
@@ -30,10 +31,21 @@ Gamepad, ISO-Schema (SAE per `SAE_PATTERN` in `main.js`):
 | Ausleger senken/heben | rechter Stick vor/zurück |
 | Löffel einrollen/auskippen | rechter Stick links/rechts |
 | Ansicht wechseln | Start/Options |
+| VR-Brille ein/aus | Select/Share |
+| Blick geradeaus ausrichten | Stick drücken (L3/R3) oder Bildschirm antippen |
 
 Graben: Ausleger senken, bis die Zähne im Boden sind, dann Stiel heranziehen und Löffel einrollen. Abladen: Ausleger heben, über die Mulde schwenken und den Löffel auskippen.
 
-Tastatur: Pfeile fahren, A/D drehen, W/S Stiel, I/K Ausleger, J/L Löffel, V Ansicht.
+Tastatur: Pfeile fahren, A/D drehen, W/S Stiel, I/K Ausleger, J/L Löffel, V Ansicht, C VR, R ausrichten.
+
+## VR-Brille
+
+1. Gamepad per Bluetooth mit dem Handy koppeln.
+2. Seite über GitHub Pages (HTTPS) öffnen, „Starten mit VR-Brille“ tippen. Auf dem iPhone die Abfrage für Bewegungsdaten erlauben.
+3. Handy quer in die Brille schieben, geradeaus schauen und einmal ausrichten (Stick drücken oder Taste der Brille).
+4. Mit Select/Share oder dem Knopf oben in der Mitte wieder ausschalten.
+
+Ohne Lagesensor (z. B. am PC) lässt sich der Blick im VR-Modus mit der Maus ziehen.
 
 ## Lokal testen
 
@@ -47,7 +59,7 @@ Danach `http://localhost:8000` öffnen. Der Service Worker braucht HTTPS oder lo
 
 GitHub Pages: unter Settings → Pages den Branch `main` und den Ordner `/ (root)` wählen. Erreichbar unter `https://chratzon.github.io/BauVR/`.
 
-Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v6`), sonst sieht der Browser die alte Version.
+Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v7`), sonst sieht der Browser die alte Version.
 
 ## Lizenz
 

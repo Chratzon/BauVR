@@ -14,7 +14,18 @@
     #hud div { background: rgba(0,0,0,0.4); padding: 6px 10px; border-radius: 6px; text-shadow: 0 1px 2px #000; }
     #help { position: fixed; bottom: 8px; left: 8px; right: 8px; font-size: 12px; background: rgba(0,0,0,0.45); padding: 8px 10px; border-radius: 6px; pointer-events: none; }
     #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); }
-    #start button { font-size: 18px; padding: 14px 24px; border: 0; border-radius: 8px; background: #f2b705; color: #111; font-weight: 600; }
+    #start { flex-direction: column; gap: 14px; }
+    #start button { font-size: 18px; padding: 14px 24px; border: 0; border-radius: 8px; background: #f2b705; color: #111; font-weight: 600; min-width: 240px; }
+    #start #goVR { background: #e8eaed; }
+    #start p { max-width: 420px; text-align: center; font-size: 13px; opacity: 0.85; margin: 0 16px; }
+    #vrbar { position: fixed; top: 8px; right: 8px; display: flex; gap: 6px; z-index: 5; }
+    #vrbar button { font-size: 13px; padding: 7px 11px; border: 0; border-radius: 6px; background: rgba(0,0,0,0.55); color: #fff; }
+    #vrBtn { background: #f2b705 !important; color: #111 !important; font-weight: 600; }
+    #divider { display: none; position: fixed; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: #000; pointer-events: none; }
+    body.vr #hud, body.vr #help { display: none; }
+    body.vr #divider { display: block; }
+    body.vr #vrbar { top: 4px; right: auto; left: 50%; transform: translateX(-50%); opacity: 0.6; }
+    body.vr #vrbar button { font-size: 11px; padding: 4px 8px; }
   </style>
   <script type="importmap">
   {
@@ -36,9 +47,15 @@
     Fahren: L2 / R2 = linke / rechte Kette vor · L1 / R1 = zurück.
     Arme (ISO): linker Stick links/rechts = Oberwagen drehen · linker Stick vor/zurück = Stiel aus/ein · rechter Stick vor/zurück = Ausleger senken/heben · rechter Stick links/rechts = Löffel einrollen/auskippen.
     Graben: Zähne in den Boden, dann Stiel heranziehen und Löffel einrollen. Abladen: über dem LKW den Löffel auskippen. Start/Options = Ansicht wechseln.
-    Tastatur: Pfeile fahren · A/D drehen · W/S Stiel · I/K Ausleger · J/L Löffel · V Ansicht.
+    VR-Brille: Schalter oben rechts oder Select/Share, Ausrichten mit Stick drücken. Tastatur: Pfeile fahren · A/D drehen · W/S Stiel · I/K Ausleger · J/L Löffel · V Ansicht · C VR · R ausrichten.
   </div>
-  <div id="start"><button id="go">Starten</button></div>
+  <div id="divider"></div>
+  <div id="vrbar"><button id="vrBtn">VR-Brille</button><button id="recBtn">Ausrichten</button></div>
+  <div id="start">
+    <button id="go">Starten</button>
+    <button id="goVR">Starten mit VR-Brille</button>
+    <p>VR: Handy quer in die Brille schieben, Gamepad per Bluetooth koppeln. Kopf drehen = umschauen. Select/Share = VR aus/an, Stick drücken oder Bildschirm antippen = Blick geradeaus ausrichten.</p>
+  </div>
   <script type="module" src="main.js"></script>
 </body>
 </html>
