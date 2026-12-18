@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const VERSION = 'v0.7';
+const VERSION = 'v0.8';
 
 // ---------- Konfiguration ----------
 const N = 160;                 // Rasterzellen pro Seite
@@ -1192,12 +1192,12 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 
 const deadzone = v => (Math.abs(v) < 0.12 ? 0 : v);
-let prevView = false, prevVR = false, prevRec = false;
+let prevView = false, prevVR = false, prevRec = false, prevHud = false, prevHelp = false;
 
 // Befehle -1…1: tl/tr Kette links/rechts vor (+), swing rechts (+), boom heben (+),
 // stick ausfahren (+), bucket einrollen (+) / auskippen (-)
 function readInput() {
-  const i = { tl: 0, tr: 0, swing: 0, boom: 0, stick: 0, bucket: 0, view: false, vrToggle: false, recenter: false };
+  const i = { tl: 0, tr: 0, swing: 0, boom: 0, stick: 0, bucket: 0, view: false, vrToggle: false, recenter: false, hudToggle: false, helpToggle: false };
   if (keys.has('arrowup')) { i.tl += 1; i.tr += 1; }
   if (keys.has('arrowdown')) { i.tl -= 1; i.tr -= 1; }
   if (keys.has('arrowleft')) { i.tl -= 1; i.tr += 1; }
@@ -1213,6 +1213,8 @@ function readInput() {
   let view = keys.has('v');
   let vrBtn = keys.has('c');
   let recBtn = keys.has('r');
+  let hudBtn = keys.has('n');
+  let helpBtn = keys.has('h');
 
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const pad = pads && Array.from(pads).find(p => p);
@@ -1234,7 +1236,13 @@ function readInput() {
     view = view || btn(9) > 0.5;            // Start/Options: Ansicht wechseln
     vrBtn = vrBtn || btn(8) > 0.5;          // Select/Share: VR ein/aus
     recBtn = recBtn || btn(10) > 0.5 || btn(11) > 0.5; // Stick drücken: Blick ausrichten
+    hudBtn = hudBtn || btn(12) > 0.5;       // Steuerkreuz hoch: Anzeigen ein/aus
+    helpBtn = helpBtn || btn(13) > 0.5;     // Steuerkreuz runter: Hilfe ein/aus
   }
+  i.hudToggle = hudBtn && !prevHud;
+  prevHud = hudBtn;
+  i.helpToggle = helpBtn && !prevHelp;
+  prevHelp = helpBtn;
   i.view = view && !prevView;
   prevView = view;
   i.vrToggle = vrBtn && !prevVR;
@@ -1426,6 +1434,24 @@ canvas.addEventListener('pointerup', e => {
   drag = null;
 });
 
+// ---------- Anzeigen ein/aus (Einstellung bleibt gespeichert) ----------
+const overlay = { hud: true, help: false };
+try {
+  const saved = JSON.parse(localStorage.getItem('bauvr-overlay') || 'null');
+  if (saved) Object.assign(overlay, saved);
+} catch (e) { /* kein Speicher verfügbar */ }
+function setOverlay(key, on) {
+  overlay[key] = on;
+  document.body.classList.toggle('nohud', !overlay.hud);
+  document.body.classList.toggle('showhelp', overlay.help);
+  document.getElementById('hudBtn').classList.toggle('off', !overlay.hud);
+  document.getElementById('helpBtn').classList.toggle('off', !overlay.help);
+  try { localStorage.setItem('bauvr-overlay', JSON.stringify(overlay)); } catch (e) { /* egal */ }
+}
+setOverlay('hud', overlay.hud);
+document.getElementById('hudBtn').addEventListener('click', () => setOverlay('hud', !overlay.hud));
+document.getElementById('helpBtn').addEventListener('click', () => setOverlay('help', !overlay.help));
+
 // ---------- Hauptschleife ----------
 let last = performance.now();
 let meshCooldown = 0;
@@ -1438,6 +1464,8 @@ function frame(now) {
   const inp = readInput();
   if (inp.view) setView(viewMode === 'cab' ? 'excavator' : viewMode === 'excavator' ? 'truck' : 'cab');
   if (inp.vrToggle) setVR(!vr.on);
+  if (inp.hudToggle) setOverlay('hud', !overlay.hud);
+  if (inp.helpToggle) setOverlay('help', !overlay.help);
   if (inp.recenter || recenterSoon) { recenter(); recenterSoon = false; }
   update(dt, inp);
   updateCylinders();

@@ -1,8 +1,8 @@
 # Baggersim
 
-Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.7.
+Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.8.
 
-## Stand (v0.7)
+## Stand (v0.8)
 
 - VR-Modus für Handy in einer VR-Brille (Cardboard-Prinzip): geteiltes Bild für beide Augen, Kopfbewegung über die Lagesensoren, Rundumblick in der Kabine. Ein- und ausschaltbar, ohne Brille bleibt die normale Ansicht
 - Kabinenansicht mit Fahrhebeln, Fensterrahmen und Monitor (Ladung, Höhe, LKW, Verdienst); Außenansichten per Start/Options oder Taste V
@@ -31,6 +31,8 @@ Gamepad, ISO-Schema (SAE per `SAE_PATTERN` in `main.js`):
 | Ausleger senken/heben | rechter Stick vor/zurück |
 | Löffel einrollen/auskippen | rechter Stick links/rechts |
 | Ansicht wechseln | Start/Options |
+| Anzeigen ein/aus | Steuerkreuz hoch, Knopf „Anzeigen“ oder Taste N |
+| Hilfe ein/aus | Steuerkreuz runter, Knopf „Hilfe“ oder Taste H |
 | VR-Brille ein/aus | Select/Share |
 | Blick geradeaus ausrichten | Stick drücken (L3/R3) oder Bildschirm antippen |
 
@@ -59,7 +61,7 @@ Danach `http://localhost:8000` öffnen. Der Service Worker braucht HTTPS oder lo
 
 GitHub Pages: unter Settings → Pages den Branch `main` und den Ordner `/ (root)` wählen. Erreichbar unter `https://chratzon.github.io/BauVR/`.
 
-Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v7`), sonst sieht der Browser die alte Version.
+Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v8`), sonst sieht der Browser die alte Version.
 
 ## Lizenz
 

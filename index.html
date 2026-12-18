@@ -10,9 +10,13 @@
   <style>
     html, body { margin: 0; height: 100%; background: #1b1f24; overflow: hidden; font-family: system-ui, sans-serif; color: #eee; }
     canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
-    #hud { position: fixed; top: 8px; left: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; pointer-events: none; font-size: 14px; }
-    #hud div { background: rgba(0,0,0,0.4); padding: 6px 10px; border-radius: 6px; text-shadow: 0 1px 2px #000; }
-    #help { position: fixed; bottom: 8px; left: 8px; right: 8px; font-size: 12px; background: rgba(0,0,0,0.45); padding: 8px 10px; border-radius: 6px; pointer-events: none; }
+    #hud { position: fixed; top: 6px; left: 6px; max-width: 46vw; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; pointer-events: none; font-size: 12px; line-height: 1.3; }
+    #hud div { background: rgba(0,0,0,0.4); padding: 3px 8px; border-radius: 5px; text-shadow: 0 1px 2px #000; }
+    #help { position: fixed; bottom: 6px; left: 6px; right: 6px; font-size: 12px; background: rgba(0,0,0,0.55); padding: 8px 10px; border-radius: 6px; pointer-events: none; }
+    body.nohud #hud { display: none; }
+    body:not(.showhelp) #help { display: none; }
+    #vrbar button.off { opacity: 0.55; }
+    body:not(.vr) #recBtn { display: none; }
     #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); }
     #start { flex-direction: column; gap: 14px; }
     #start button { font-size: 18px; padding: 14px 24px; border: 0; border-radius: 8px; background: #f2b705; color: #111; font-weight: 600; min-width: 240px; }
@@ -26,6 +30,7 @@
     body.vr #divider { display: block; }
     body.vr #vrbar { top: 4px; right: auto; left: 50%; transform: translateX(-50%); opacity: 0.6; }
     body.vr #vrbar button { font-size: 11px; padding: 4px 8px; }
+    body.vr #hudBtn, body.vr #helpBtn { display: none; }
   </style>
   <script type="importmap">
   {
@@ -47,10 +52,10 @@
     Fahren: L2 / R2 = linke / rechte Kette vor · L1 / R1 = zurück.
     Arme (ISO): linker Stick links/rechts = Oberwagen drehen · linker Stick vor/zurück = Stiel aus/ein · rechter Stick vor/zurück = Ausleger senken/heben · rechter Stick links/rechts = Löffel einrollen/auskippen.
     Graben: Zähne in den Boden, dann Stiel heranziehen und Löffel einrollen. Abladen: über dem LKW den Löffel auskippen. Start/Options = Ansicht wechseln.
-    VR-Brille: Schalter oben rechts oder Select/Share, Ausrichten mit Stick drücken. Tastatur: Pfeile fahren · A/D drehen · W/S Stiel · I/K Ausleger · J/L Löffel · V Ansicht · C VR · R ausrichten.
+    VR-Brille: Schalter oben rechts oder Select/Share, Ausrichten mit Stick drücken. Anzeigen: Steuerkreuz hoch oder Taste N · Hilfe: Steuerkreuz runter oder Taste H. Tastatur: Pfeile fahren · A/D drehen · W/S Stiel · I/K Ausleger · J/L Löffel · V Ansicht · C VR · R ausrichten.
   </div>
   <div id="divider"></div>
-  <div id="vrbar"><button id="vrBtn">VR-Brille</button><button id="recBtn">Ausrichten</button></div>
+  <div id="vrbar"><button id="hudBtn">Anzeigen</button><button id="helpBtn" class="off">Hilfe</button><button id="vrBtn">VR-Brille</button><button id="recBtn">Ausrichten</button></div>
   <div id="start">
     <button id="go">Starten</button>
     <button id="goVR">Starten mit VR-Brille</button>
