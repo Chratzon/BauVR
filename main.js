@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SoundSystem } from './audio.js';
 
-const VERSION = 'v0.10';
+const VERSION = 'v0.10.1';
 const sound = new SoundSystem();
 // Werte für den Ton, werden jedes Bild neu gesetzt
 const snd = { tl: 0, tr: 0, flow: 0, relief: false, swing: 0, cut: 0, spill: 0, toTruck: false, truckSpeed: 0 };
@@ -1200,7 +1200,7 @@ function updateLoadVisual() {
   const s = 0.42 * Math.cbrt(f);
   loadMesh.scale.set(s, s, s);
   loadMesh.position.set(0, -0.12 - 0.12 * (1 - f), 0.72 - 0.1 * f);
-  const c = TINT[dominantLoad()];
+  const c = TINT[dominantOf(load)];          // nicht dominantLoad(): das liefert unter 0,01 m³ null
   looseMat.color.copy(c);
   particleMat.color.copy(c);
 }
@@ -1436,7 +1436,8 @@ function update(dt, inp) {
   boomPivot.rotation.x = -boomElev;
   stickPivot.rotation.x = stickRel;
   bucketPivot.rotation.x = bucketRel;
-  const moved = [Math.abs(boomElev - b0) / (RATE.boom * dt), Math.abs(stickRel - s0) / (RATE.stick * dt), Math.abs(bucketRel - k0) / (RATE.bucket * dt)];
+  const sdt = Math.max(dt, 1e-3);
+  const moved = [Math.abs(boomElev - b0) / (RATE.boom * sdt), Math.abs(stickRel - s0) / (RATE.stick * sdt), Math.abs(bucketRel - k0) / (RATE.bucket * sdt)];
   const cmd = [Math.abs(inp.boom), Math.abs(inp.stick), Math.abs(inp.bucket)];
   snd.flow = clamp((moved[0] + moved[1] + moved[2]) / 1.6 + Math.abs(inp.swing) * 0.4, 0, 1);
   snd.relief = cmd.some((c, i) => c > 0.3 && moved[i] < 0.02) || (digging && digResistance < 0.4);   // Anschlag oder Löffel voll im Boden
@@ -1660,9 +1661,27 @@ let meshCooldown = 0;
 let hudCooldown = 0;
 
 function frame(now) {
+  requestAnimationFrame(frame);              // zuerst: ein Fehler unten hält die Schleife nicht mehr an
+  try {
+    frameBody(now);
+  } catch (err) {
+    reportError(err);
+  }
+}
+let errorShown = 0;
+function reportError(err) {
+  console.error(err);
+  const el = document.getElementById('err');
+  if (!el || performance.now() - errorShown < 3000) return;
+  errorShown = performance.now();
+  el.textContent = `Fehler (bitte melden): ${(err && err.message) || err}`;
+  el.style.display = 'block';
+  setTimeout(() => { el.style.display = 'none'; }, 8000);
+}
+function frameBody(now) {
   const rawDt = (now - last) / 1000;
-  const dt = Math.min(0.05, rawDt);
-  last = now;
+  const dt = clamp(rawDt, 0.001, 0.05);      // nie 0 oder negativ (gleiche Zeitstempel kommen vor)
+  last = Math.max(last, now);
   if (rawDt < 1) adaptQuality(rawDt);
 
   const P0 = performance.now();
@@ -1716,7 +1735,6 @@ function frame(now) {
   perf.sim += P1 - P0; perf.relax += P2 - P1; perf.mesh += P3 - P2; perf.sound += P4 - P3; perf.render += P5 - P4;
   perf.rebuilds += rebuilt;
   perf.maxFrame = Math.max(perf.maxFrame, P5 - P0);
-  requestAnimationFrame(frame);
 }
 
 // ---------- Testhilfen ----------

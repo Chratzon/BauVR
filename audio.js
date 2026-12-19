@@ -143,7 +143,12 @@ export class SoundSystem {
     s.start(0, s.loopStart);
     return s;
   }
+  // Nur bei echter Änderung neu planen; NaN/Unendlich werden ignoriert (würden eine Ausnahme werfen)
   set(param, v, tc = 0.05) {
+    if (!Number.isFinite(v)) return;
+    const last = param._bauvrLast;
+    if (last !== undefined && Math.abs(v - last) <= Math.max(1e-4, Math.abs(last) * 0.01)) return;
+    param._bauvrLast = v;
     param.setTargetAtTime(v, this.ctx.currentTime, tc);
   }
   // kurzer Rauschimpuls (Kettenglied, Steinchen, Schlag)
@@ -204,6 +209,8 @@ export class SoundSystem {
   // s: { tl, tr, flow, relief, swing, cut, spill, toTruck, truckLoadFrac, truckSpeed, truckPos, listener }
   update(s, dt) {
     if (!this.ready || this.ctx.state !== 'running') return;
+    if (!Number.isFinite(this.rpm)) this.rpm = 900;
+    this.thudCooldown = Math.max(0, (this.thudCooldown || 0) - dt);
     const travel = (Math.abs(s.tl) + Math.abs(s.tr)) / 2;
     const load = clamp(s.flow * 0.75 + travel * 0.5 + (s.relief ? 0.5 : 0) + clamp(s.cut, 0, 1) * 0.5, 0, 1);
 
@@ -238,7 +245,7 @@ export class SoundSystem {
     this.set(this.digGain.gain, cut, 0.04);
     this.set(this.gritGain.gain, cut > 0 ? 0.03 + Math.random() * 0.08 * cut * 2 : 0, 0.02);
     const digging = s.cut > 0.01;
-    if (digging && !this.wasDigging) this.event('thud', 0.8);
+    if (digging && !this.wasDigging && this.thudCooldown <= 0) { this.event('thud', 0.8); this.thudCooldown = 0.5; }
     if (digging && Math.random() < dt * 6) this.burst(this.master, 1500 + Math.random() * 2500, 3, 0.08, 0.05);
     this.wasDigging = digging;
 
@@ -276,7 +283,11 @@ export class SoundSystem {
     this.place(this.truckPanner, s.truckPos);
 
     // Zuhörer = Kamera
+    this.listenerTimer = (this.listenerTimer || 0) - dt;
+    if (this.listenerTimer > 0) return;
+    this.listenerTimer = 0.05;
     const L = this.ctx.listener, p = s.listener.pos, f = s.listener.fwd, u = s.listener.up;
+    if (![p.x, p.y, p.z, f.x, f.y, f.z, u.x, u.y, u.z].every(Number.isFinite)) return;
     if (L.positionX) {
       const t = this.ctx.currentTime;
       L.positionX.setValueAtTime(p.x, t); L.positionY.setValueAtTime(p.y, t); L.positionZ.setValueAtTime(p.z, t);
