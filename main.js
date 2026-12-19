@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SoundSystem } from './audio.js';
 
-const VERSION = 'v0.9.1';
+const VERSION = 'v0.10';
 const sound = new SoundSystem();
 // Werte für den Ton, werden jedes Bild neu gesetzt
 const snd = { tl: 0, tr: 0, flow: 0, relief: false, swing: 0, cut: 0, spill: 0, toTruck: false, truckSpeed: 0 };
@@ -55,6 +55,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;        // Schatten einmal pro Bild, auch wenn in VR zweimal gezeichnet wird
 
 const scene = new THREE.Scene();
 scene.background = makeSkyTexture();
@@ -375,6 +376,7 @@ norAttr.setUsage(THREE.DynamicDrawUsage);
 terrainGeo.setAttribute('normal', norAttr);
 
 const earth = makeEarthTexture(512);
+earth.map.anisotropy = earth.bump.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());   // Boden in der Ferne schärfer
 const groundMat = new THREE.MeshStandardMaterial({ map: earth.map, bumpMap: earth.bump, bumpScale: 1.5, vertexColors: true, roughness: 0.95 });
 const terrain = new THREE.Mesh(terrainGeo, groundMat);
 terrain.receiveShadow = true;
@@ -506,30 +508,32 @@ for (let i = 0; i < 2; i++) {
 }
 
 // Absteckung der Baugrube: Holzpflöcke mit rot-weißer Spitze
+const stakes = new THREE.Group();
+scene.add(stakes);
 const stakeMat = new THREE.MeshStandardMaterial({ color: 0xc9a46a, roughness: 0.9 });
 const stakeTop = new THREE.MeshStandardMaterial({ color: 0xd22a2a, roughness: 0.6 });
 for (const [sx, sz] of [[36.5, 31], [43.5, 31], [36.5, 37], [43.5, 37]]) {
   const y = heightAt(sx, sz);
-  addBox(scene, [0.06, 0.8, 0.06], [sx, y + 0.4, sz], stakeMat, true);
-  addBox(scene, [0.07, 0.15, 0.07], [sx, y + 0.83, sz], stakeTop);
+  addBox(stakes, [0.06, 0.8, 0.06], [sx, y + 0.4, sz], stakeMat, true);
+  addBox(stakes, [0.07, 0.15, 0.07], [sx, y + 0.83, sz], stakeTop);
 }
 
 const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 3, 6);
 const crownGeo = new THREE.ConeGeometry(2.2, 5, 7);
 const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: 1 });
 const crownMat = new THREE.MeshStandardMaterial({ color: 0x2f5a2c, roughness: 1 });
+const forest = new THREE.Group();            // alle Bäume in einer Gruppe, wird später zu zwei Meshes verschmolzen
+scene.add(forest);
 for (let i = 0; i < 40; i++) {
   const a = Math.random() * Math.PI * 2;
   const r = 90 + Math.random() * 120;
-  const tree = new THREE.Group();
+  const x = WORLD / 2 + Math.cos(a) * r, z = WORLD / 2 + Math.sin(a) * r;
   const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-  trunk.position.y = 1.5;
+  trunk.position.set(x, 0.7, z);
   const crown = new THREE.Mesh(crownGeo, crownMat);
-  crown.position.y = 5.5;
+  crown.position.set(x, 4.7, z);
   trunk.castShadow = crown.castShadow = true;
-  tree.add(trunk, crown);
-  tree.position.set(WORLD / 2 + Math.cos(a) * r, -0.8, WORLD / 2 + Math.sin(a) * r);
-  scene.add(tree);
+  forest.add(trunk, crown);
 }
 
 // ---------- Kettenbagger ----------
@@ -717,6 +721,7 @@ const clumpGeo = new THREE.IcosahedronGeometry(1, 2);
 const loadMesh = new THREE.Mesh(clumpGeo, looseMat);
 loadMesh.visible = false;
 loadMesh.castShadow = true;
+loadMesh.userData.keep = true;
 bucketPivot.add(loadMesh);
 
 // Hydraulikzylinder (werden jedes Bild zwischen ihren Anlenkpunkten neu ausgerichtet)
@@ -921,12 +926,68 @@ const truckFillMat = new THREE.MeshStandardMaterial({ map: earth.map, color: 0x6
 const truckFill = new THREE.Mesh(truckFillGeo, truckFillMat);
 truckFill.position.set(0, TRUCK.floorY, TRUCK.bedZ);
 truckFill.castShadow = truckFill.receiveShadow = true;
+truckFill.userData.keep = true;
 truckGroup.add(truckFill);
+// ---------- Statische Bauteile zusammenfassen (weniger Zeichenaufrufe) ----------
+// Alle festen Teile mit gleichem Material innerhalb einer Baugruppe werden zu einem Mesh verschmolzen.
+// Bewegliche Baugruppen (Oberwagen, Ausleger, Stiel, Löffel, Räder, Hebel) bleiben eigene Gruppen.
+function mergeStatic(root) {
+  const buckets = new Map();
+  for (const c of [...root.children]) {
+    if (c.isMesh && !c.isInstancedMesh && !c.userData.keep && c.children.length === 0 && c.geometry.attributes.position) {
+      const key = `${c.material.uuid}|${c.layers.mask}|${c.castShadow}|${c.receiveShadow}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(c);
+    } else if (c.children.length) {
+      mergeStatic(c);
+    }
+  }
+  for (const list of buckets.values()) {
+    if (list.length < 2) continue;
+    let total = 0;
+    const parts = list.map(m => {
+      m.updateMatrix();
+      const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
+      total += g.attributes.position.count;
+      return g;
+    });
+    const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), uv = new Float32Array(total * 2);
+    let o = 0;
+    for (const g of parts) {
+      const n = g.attributes.position.count;
+      pos.set(g.attributes.position.array, o * 3);
+      if (g.attributes.normal) nor.set(g.attributes.normal.array, o * 3);
+      if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+      o += n;
+      g.dispose();
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    merged.computeBoundingSphere();
+    const m0 = list[0];
+    const mesh = new THREE.Mesh(merged, m0.material);
+    mesh.layers.mask = m0.layers.mask;
+    mesh.castShadow = m0.castShadow;
+    mesh.receiveShadow = m0.receiveShadow;
+    root.add(mesh);
+    for (const m of list) root.remove(m);
+  }
+}
+
 let truckLoad = 0;
 let truckDelivered = 0;
 let truckState = 'parked';
 let truckMsg = '';
 truckGroup.position.set(TRUCK.x, heightAt(TRUCK.x, TRUCK.z) - 0.02, TRUCK.z);
+const drawCallsBefore = { chassis: 0, truck: 0 };
+chassis.traverse(o => { if (o.isMesh) drawCallsBefore.chassis++; });
+truckGroup.traverse(o => { if (o.isMesh) drawCallsBefore.truck++; });
+mergeStatic(chassis);
+mergeStatic(truckGroup);
+mergeStatic(forest);
+mergeStatic(stakes);
 
 // PlaneGeometry nach rotateX: Zeile i liegt bei z = -halbeLänge + i*dz, Spalte j bei x = -halbeBreite + j*dx
 function truckLocal(x, z) {
@@ -1095,7 +1156,18 @@ function bucketState() {
   if (loadTotal() > 0.02) return 'hält';
   return 'leer';
 }
+const padEl = document.getElementById('padinfo');
+function updatePadInfo() {
+  if (!padEl || !document.body.classList.contains('showhelp')) return;
+  if (!padInfo) { padEl.textContent = 'Controller: keiner erkannt – einmal eine Taste drücken.'; return; }
+  const a = padInfo.axes.map(v => v.toFixed(2)).join(' ');
+  const b = padInfo.buttons.map((x, i) => (x.value > 0.1 ? `${i}:${x.value.toFixed(1)}` : null)).filter(Boolean).join(' ');
+  const i = lastInput || {};
+  const f = v => (v || 0).toFixed(2);
+  padEl.textContent = `Controller: ${padInfo.id.slice(0, 40)} · Layout ${padInfo.mapping || 'unbekannt'} · Achsen ${a} · Tasten ${b || '-'}\n→ Drehen ${f(i.swing)} · Stiel ${f(i.stick)} · Ausleger ${f(i.boom)} · Löffel ${f(i.bucket)} · Kette L ${f(i.tl)} R ${f(i.tr)}`;
+}
 function updateHud() {
+  updatePadInfo();
   moneyEl.textContent = `Verdienst: ${money} €`;
   const t = tasks[taskIndex];
   taskEl.textContent = t ? `${t.name}: ${t.progress().toFixed(1)} / ${t.goal} m³` : 'Alle Aufgaben erledigt';
@@ -1114,6 +1186,7 @@ function updateMonitor() {
   g.fillText(`Ladung ${loadTotal().toFixed(2)} / ${MAX_LOAD} m³`, 20, 145);
   g.fillText(`Höhe ${tipClearance.toFixed(2)} m`, 20, 190);
   g.fillText(`LKW ${truckLoad.toFixed(1)} / ${TRUCK.cap} m³`, 20, 235);
+  if (vr.on) { g.fillStyle = '#8ab4f8'; g.font = '22px sans-serif'; g.fillText(`Linse ${vr.lensMM} mm`, 330, 48); g.font = '28px sans-serif'; }
   g.fillStyle = '#f2c94c';
   const t = tasks[taskIndex];
   g.fillText(`${money} €  ${t ? t.name.slice(0, 22) + ' ' + Math.floor(t.progress()) + '/' + t.goal : 'fertig'}`, 20, 290);
@@ -1240,7 +1313,10 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 
 const deadzone = v => (Math.abs(v) < 0.12 ? 0 : v);
-let prevView = false, prevVR = false, prevRec = false, prevHud = false, prevHelp = false, prevSnd = false;
+let prevView = false, prevVR = false, prevRec = false, prevHud = false, prevHelp = false, prevSnd = false, prevLensL = false, prevLensR = false;
+// Feinfühligere Steuerung: kleine Auslenkung = langsame Bewegung, voll = volle Geschwindigkeit
+const curve = v => Math.sign(v) * Math.pow(Math.abs(v), 1.5);
+let padInfo = null;
 
 // Befehle -1…1: tl/tr Kette links/rechts vor (+), swing rechts (+), boom heben (+),
 // stick ausfahren (+), bucket einrollen (+) / auskippen (-)
@@ -1268,7 +1344,8 @@ function readInput() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const pad = pads && Array.from(pads).find(p => p);
   if (pad) {
-    const ax = n => deadzone(pad.axes[n] || 0);
+    const ax = n => curve(deadzone(pad.axes[n] || 0));
+    padInfo = pad;
     const btn = n => (pad.buttons[n] ? pad.buttons[n].value : 0);
     // Fahrhebel: L2/R2 = Kette vor, L1/R1 = Kette zurück
     i.tl += btn(6) - btn(4);
@@ -1288,6 +1365,12 @@ function readInput() {
     hudBtn = hudBtn || btn(12) > 0.5;       // Steuerkreuz hoch: Anzeigen ein/aus
     helpBtn = helpBtn || btn(13) > 0.5;     // Steuerkreuz runter: Hilfe ein/aus
     sndBtn = sndBtn || btn(3) > 0.5;        // Y / Dreieck: Ton ein/aus
+    const lensL = btn(14) > 0.5, lensR = btn(15) > 0.5;   // Steuerkreuz links/rechts: Linsenabstand (nur VR)
+    if (vr.on && lensL && !prevLensL) setLens(vr.lensMM - 1);
+    if (vr.on && lensR && !prevLensR) setLens(vr.lensMM + 1);
+    prevLensL = lensL; prevLensR = lensR;
+  } else {
+    padInfo = null;
   }
   i.soundToggle = sndBtn && !prevSnd;
   prevSnd = sndBtn;
@@ -1320,7 +1403,9 @@ function followGround(dt) {
   chassis.rotation.y = heading;
 }
 
+let lastInput = null;
 function update(dt, inp) {
+  lastInput = inp;
   // Fahren mit zwei Ketten: gleich = geradeaus, gegenläufig = auf der Stelle drehen
   const vl = inp.tl * TRACK_SPEED, vr = inp.tr * TRACK_SPEED;
   const nh = heading + (vr - vl) * TURN_GAIN * dt;
@@ -1395,9 +1480,45 @@ function updateExternalCam() {
 
 // ---------- VR: Handy in der VR-Brille ----------
 // Geteiltes Bild für beide Augen, Kopfbewegung über die Lagesensoren des Handys.
-const vr = { on: false, sensor: false, devQ: new THREE.Quaternion(), offset: Math.PI, manYaw: 0, manPitch: 0, wakeLock: null };
-const stereo = new THREE.StereoCamera();
-stereo.eyeSep = 0.064;
+const vr = { on: false, sensor: false, devQ: new THREE.Quaternion(), offset: Math.PI, manYaw: 0, manPitch: 0, wakeLock: null, lensMM: 0 };
+// Linsenabstand der Brille (mm). Bildmitten werden auf die Linsenmitten geschoben,
+// sonst lassen sich ferne Objekte schlecht zu einem Bild verschmelzen und wirken unscharf.
+const EYE_SEP = 0.064;
+const CSS_PX_PER_MM = 6.3;                    // typischer Wert für Handys (ca. 160 CSS-Pixel pro Zoll)
+try { const v = parseFloat(localStorage.getItem('bauvr-lens')); if (v > 40 && v < 90) vr.lensMM = v; } catch (e) { /* egal */ }
+if (!vr.lensMM) vr.lensMM = 64;
+const eyes = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
+for (const e of eyes) { e.matrixAutoUpdate = false; e.matrixWorldAutoUpdate = false; }
+const _eyeOff = new THREE.Matrix4();
+function updateEyes(w) {
+  camera.updateMatrixWorld();
+  const halfW = w / 2;
+  const lensPx = vr.lensMM * CSS_PX_PER_MM;
+  const shift = clamp(((halfW - lensPx / 2) - halfW / 2) / (halfW / 2), -0.6, 0.6);
+  eyes.forEach((e, i) => {
+    const side = i === 0 ? -1 : 1;           // links / rechts
+    e.projectionMatrix.copy(camera.projectionMatrix);
+    e.projectionMatrix.elements[8] = -side * shift;
+    e.projectionMatrixInverse.copy(e.projectionMatrix).invert();
+    e.matrixWorld.copy(camera.matrixWorld).multiply(_eyeOff.makeTranslation(side * EYE_SEP / 2, 0, 0));
+    e.matrixWorldInverse.copy(e.matrixWorld).invert();
+    e.layers.mask = camera.layers.mask;
+  });
+}
+function setLens(mm) {
+  vr.lensMM = clamp(Math.round(mm), 50, 80);
+  try { localStorage.setItem('bauvr-lens', String(vr.lensMM)); } catch (e) { /* egal */ }
+  showToast(`Linsenabstand ${vr.lensMM} mm`);
+}
+let toastTimer = 0;
+function showToast(text) {
+  const el = document.getElementById('vrToast');
+  if (!el) return;
+  el.querySelectorAll('span').forEach(sp => { sp.textContent = text; });
+  el.style.display = 'flex';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.display = 'none'; }, 1800);
+}
 const _euler = new THREE.Euler(), _q0 = new THREE.Quaternion();
 const _q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));   // Kamera schaut aus dem Bildschirm, nicht nach oben
 const _zee = new THREE.Vector3(0, 0, 1), _yOff = new THREE.Quaternion(), _fwd = new THREE.Vector3();
@@ -1431,9 +1552,24 @@ function headQuaternion(out) {
   deviceQuat(vr.devQ);
   return out.copy(_yOff.setFromAxisAngle(_Y, vr.offset)).multiply(vr.devQ);
 }
+// Auflösung passt sich der Leistung an: ruckelt es, sinkt sie, läuft es flüssig, steigt sie
+const quality = { pr: 1.25, acc: 0, n: 0 };
+const maxPR = () => Math.min(window.devicePixelRatio || 1, vr.on ? 2.2 : 2);
+function adaptQuality(frameDt) {
+  quality.acc += frameDt; quality.n++;
+  if (quality.acc < 2) return;
+  const avg = quality.acc / quality.n;
+  quality.acc = 0; quality.n = 0;
+  let pr = quality.pr;
+  if (avg > 1 / 26) pr -= 0.15;
+  else if (avg < 1 / 50) pr += 0.15;
+  pr = clamp(pr, 0.8, maxPR());
+  if (Math.abs(pr - quality.pr) > 0.01) { quality.pr = pr; applySize(); }
+}
 function applySize() {
   const w = window.innerWidth, h = window.innerHeight;
-  renderer.setPixelRatio(vr.on ? Math.min(window.devicePixelRatio, 1.2) : Math.min(window.devicePixelRatio, 1.5));
+  quality.pr = clamp(quality.pr, 0.8, maxPR());
+  renderer.setPixelRatio(quality.pr);
   renderer.setSize(w, h);
   camera.aspect = vr.on ? (w / 2) / h : w / h;
   camera.fov = vr.on ? 85 : 68;
@@ -1441,6 +1577,7 @@ function applySize() {
 }
 async function setVR(on) {
   vr.on = on;
+  quality.pr = on ? 1.5 : 1.25;
   document.body.classList.toggle('vr', on);
   applySize();
   if (on) {
@@ -1464,19 +1601,18 @@ async function setVR(on) {
 }
 const _size = new THREE.Vector2();
 function renderView() {
+  renderer.shadowMap.needsUpdate = true;
   if (!vr.on) { renderer.render(scene, camera); return; }
   renderer.getSize(_size);
   const w = _size.x, h = _size.y;
-  camera.updateMatrixWorld();
-  stereo.update(camera);
-  stereo.cameraL.layers.mask = stereo.cameraR.layers.mask = camera.layers.mask;
+  updateEyes(w);
   renderer.setScissorTest(true);
   renderer.setScissor(0, 0, w / 2, h);
   renderer.setViewport(0, 0, w / 2, h);
-  renderer.render(scene, stereo.cameraL);
+  renderer.render(scene, eyes[0]);              // berechnet auch den Schatten
   renderer.setScissor(w / 2, 0, w / 2, h);
   renderer.setViewport(w / 2, 0, w / 2, h);
-  renderer.render(scene, stereo.cameraR);
+  renderer.render(scene, eyes[1]);              // nutzt den Schatten mit
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, w, h);
 }
@@ -1524,8 +1660,10 @@ let meshCooldown = 0;
 let hudCooldown = 0;
 
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const rawDt = (now - last) / 1000;
+  const dt = Math.min(0.05, rawDt);
   last = now;
+  if (rawDt < 1) adaptQuality(rawDt);
 
   const P0 = performance.now();
   const inp = readInput();
@@ -1584,6 +1722,9 @@ function frame(now) {
 // ---------- Testhilfen ----------
 window.__baggersimView = mode => setView(mode === true ? 'excavator' : mode === false ? 'cab' : mode);
 window.__setPose = (b, s, k) => { boomElev = b; stickRel = s; bucketRel = k; };
+window.__setSwing = v => { swing = v; };
+window.__fill = v => { load.untergrund = v; };
+window.__info = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pr: renderer.getPixelRatio(), meshesBefore: drawCallsBefore });
 window.__sound = () => sound.debug();
 window.__vr = () => ({ on: vr.on, sensor: vr.sensor, offset: vr.offset, cam: camera.rotation.toArray().slice(0, 3) });
 window.__baggersim = () => ({

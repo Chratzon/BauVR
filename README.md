@@ -1,8 +1,8 @@
 # Baggersim
 
-Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.9.
+Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.10.
 
-## Stand (v0.9)
+## Stand (v0.10)
 
 - VR-Modus für Handy in einer VR-Brille (Cardboard-Prinzip): geteiltes Bild für beide Augen, Kopfbewegung über die Lagesensoren, Rundumblick in der Kabine. Ein- und ausschaltbar, ohne Brille bleibt die normale Ansicht
 - Geräusche (Web Audio, ohne Audiodateien, in `audio.js`): Dieselmotor mit lastabhängiger Drehzahl und Turbo, Hydraulikrauschen, Druckbegrenzungsventil am Anschlag, Drehwerk, Kettenrasseln, Fahrwarner, Graben mit Schlag beim Eindringen, Rutschen beim Auskippen, Schläge in der leeren Mulde, LKW mit Richtungsklang, Hupe und Druckluftbremse, Signal bei erledigter Aufgabe
@@ -36,6 +36,7 @@ Gamepad, ISO-Schema (SAE per `SAE_PATTERN` in `main.js`):
 | Hilfe ein/aus | Steuerkreuz runter, Knopf „Hilfe“ oder Taste H |
 | Ton ein/aus | Y/Dreieck, Knopf „Ton“ oder Taste M |
 | VR-Brille ein/aus | Select/Share |
+| Linsenabstand (nur VR) | Steuerkreuz links/rechts |
 | Blick geradeaus ausrichten | Stick drücken (L3/R3) oder Bildschirm antippen |
 
 Graben: Ausleger senken, bis die Zähne im Boden sind, dann Stiel heranziehen und Löffel einrollen. Abladen: Ausleger heben, über die Mulde schwenken und den Löffel auskippen.
@@ -49,7 +50,19 @@ Tastatur: Pfeile fahren, A/D drehen, W/S Stiel, I/K Ausleger, J/L Löffel, V Ans
 3. Handy quer in die Brille schieben, geradeaus schauen und einmal ausrichten (Stick drücken oder Taste der Brille).
 4. Mit Select/Share oder dem Knopf oben in der Mitte wieder ausschalten.
 
+Wirken ferne Objekte (z. B. der Kipper) doppelt oder unscharf, mit dem Steuerkreuz links/rechts den Linsenabstand anpassen (Standard 64 mm, wird gespeichert).
+
 Ohne Lagesensor (z. B. am PC) lässt sich der Blick im VR-Modus mit der Maus ziehen.
+
+## Leistung
+
+- Feste Bauteile werden beim Start zu wenigen Meshes zusammengefasst (Bagger, LKW, Bäume)
+- Schatten werden einmal pro Bild berechnet, auch in VR
+- Die Auflösung passt sich automatisch der Bildrate an
+
+## Controller prüfen
+
+Hilfe einschalten (Steuerkreuz runter oder Knopf „Hilfe“): Unten steht live, welche Achsen und Tasten das Gamepad meldet und welche Baggerfunktion daraus wird.
 
 ## Lokal testen
 
@@ -63,7 +76,7 @@ Danach `http://localhost:8000` öffnen. Der Service Worker braucht HTTPS oder lo
 
 GitHub Pages: unter Settings → Pages den Branch `main` und den Ordner `/ (root)` wählen. Erreichbar unter `https://chratzon.github.io/BauVR/`.
 
-Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v9-1`), sonst sieht der Browser die alte Version.
+Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v10`), sonst sieht der Browser die alte Version.
 
 ## Lizenz
 
