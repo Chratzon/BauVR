@@ -1,6 +1,10 @@
 import * as THREE from 'three';
+import { SoundSystem } from './audio.js';
 
-const VERSION = 'v0.8';
+const VERSION = 'v0.9';
+const sound = new SoundSystem();
+// Werte für den Ton, werden jedes Bild neu gesetzt
+const snd = { tl: 0, tr: 0, flow: 0, relief: false, swing: 0, cut: 0, spill: 0, toTruck: false, truckSpeed: 0 };
 
 // ---------- Konfiguration ----------
 const N = 160;                 // Rasterzellen pro Seite
@@ -949,6 +953,7 @@ function updateTruck(dt) {
   if (truckState === 'parked' && truckLoad >= TRUCK.cap) {
     truckState = 'leaving';
     truckMsg = 'LKW voll – fährt ab';
+    sound.event('horn');
   } else if (truckState === 'leaving') {
     v = speed;
     truckGroup.position.z += v * dt;
@@ -963,9 +968,10 @@ function updateTruck(dt) {
     const rest = TRUCK.z - truckGroup.position.z;
     v = Math.min(speed, Math.max(0.6, rest * 0.6));
     truckGroup.position.z = Math.min(TRUCK.z, truckGroup.position.z + v * dt);
-    if (rest < 0.02) { truckState = 'parked'; truckMsg = ''; v = 0; }
+    if (rest < 0.02) { truckState = 'parked'; truckMsg = ''; v = 0; sound.event('airbrake'); }
   }
   for (const w of truckWheels) w.rotation.x += (v * dt) / 0.52;
+  snd.truckSpeed = v;
   relaxTruck();
   updateTruckFill();
 }
@@ -1095,6 +1101,7 @@ function checkTasks() {
   if (t && t.progress() >= t.goal) {
     money += t.pay;
     taskIndex++;
+    sound.event('chime');
   }
 }
 
@@ -1116,6 +1123,9 @@ function bucketPhysics(dt) {
   digging = false;
   spilling = false;
   digResistance = 1;
+  snd.cut = 0;
+  snd.spill = 0;
+  snd.toTruck = false;
 
   // 1) Schneiden: Zellen unter der Schneidkante werden bis auf Schneidenhöhe abgetragen
   const edgeCells = new Map();
@@ -1133,6 +1143,7 @@ function bucketPhysics(dt) {
   }
   if (total > 0) {
     digging = true;
+    snd.cut = total / Math.max(dt, 0.001);
     const space = Math.max(0, MAX_LOAD - loadTotal());
     const into = Math.min(total, space);
     const frac = into / total;
@@ -1162,6 +1173,8 @@ function bucketPhysics(dt) {
     const frac = amount / lt;
     const px = _mouthW.x + _mouthDir.x * 0.2, pz = _mouthW.z + _mouthDir.z * 0.2;
     const toTruck = inTruckBed(px, pz);
+    snd.spill = amount / Math.max(dt, 0.001);
+    snd.toTruck = toTruck;
     const cells = toTruck ? null : cellsInRadius(px, pz, 0.6);
     for (const L of LAYERS) {
       const a = load[L] * frac;
@@ -1192,12 +1205,12 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 
 const deadzone = v => (Math.abs(v) < 0.12 ? 0 : v);
-let prevView = false, prevVR = false, prevRec = false, prevHud = false, prevHelp = false;
+let prevView = false, prevVR = false, prevRec = false, prevHud = false, prevHelp = false, prevSnd = false;
 
 // Befehle -1…1: tl/tr Kette links/rechts vor (+), swing rechts (+), boom heben (+),
 // stick ausfahren (+), bucket einrollen (+) / auskippen (-)
 function readInput() {
-  const i = { tl: 0, tr: 0, swing: 0, boom: 0, stick: 0, bucket: 0, view: false, vrToggle: false, recenter: false, hudToggle: false, helpToggle: false };
+  const i = { tl: 0, tr: 0, swing: 0, boom: 0, stick: 0, bucket: 0, view: false, vrToggle: false, recenter: false, hudToggle: false, helpToggle: false, soundToggle: false };
   if (keys.has('arrowup')) { i.tl += 1; i.tr += 1; }
   if (keys.has('arrowdown')) { i.tl -= 1; i.tr -= 1; }
   if (keys.has('arrowleft')) { i.tl -= 1; i.tr += 1; }
@@ -1215,6 +1228,7 @@ function readInput() {
   let recBtn = keys.has('r');
   let hudBtn = keys.has('n');
   let helpBtn = keys.has('h');
+  let sndBtn = keys.has('m');
 
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const pad = pads && Array.from(pads).find(p => p);
@@ -1238,7 +1252,10 @@ function readInput() {
     recBtn = recBtn || btn(10) > 0.5 || btn(11) > 0.5; // Stick drücken: Blick ausrichten
     hudBtn = hudBtn || btn(12) > 0.5;       // Steuerkreuz hoch: Anzeigen ein/aus
     helpBtn = helpBtn || btn(13) > 0.5;     // Steuerkreuz runter: Hilfe ein/aus
+    sndBtn = sndBtn || btn(3) > 0.5;        // Y / Dreieck: Ton ein/aus
   }
+  i.soundToggle = sndBtn && !prevSnd;
+  prevSnd = sndBtn;
   i.hudToggle = hudBtn && !prevHud;
   prevHud = hudBtn;
   i.helpToggle = helpBtn && !prevHelp;
@@ -1290,6 +1307,7 @@ function update(dt, inp) {
 
   // Arbeitsausrüstung; beim Graben bremst der Boden die Bewegung
   const r = digResistance;
+  const b0 = boomElev, s0 = stickRel, k0 = bucketRel;
   swing -= inp.swing * RATE.swing * dt * (digging ? 0.4 : 1);
   upper.rotation.y = swing;
   boomElev = clamp(boomElev + inp.boom * RATE.boom * dt * r, LIMIT.boom[0], LIMIT.boom[1]);
@@ -1298,6 +1316,13 @@ function update(dt, inp) {
   boomPivot.rotation.x = -boomElev;
   stickPivot.rotation.x = stickRel;
   bucketPivot.rotation.x = bucketRel;
+  const moved = [Math.abs(boomElev - b0) / (RATE.boom * dt), Math.abs(stickRel - s0) / (RATE.stick * dt), Math.abs(bucketRel - k0) / (RATE.bucket * dt)];
+  const cmd = [Math.abs(inp.boom), Math.abs(inp.stick), Math.abs(inp.bucket)];
+  snd.flow = clamp((moved[0] + moved[1] + moved[2]) / 1.6 + Math.abs(inp.swing) * 0.4, 0, 1);
+  snd.relief = cmd.some((c, i) => c > 0.3 && moved[i] < 0.02) || (digging && digResistance < 0.4);   // Anschlag oder Löffel voll im Boden
+  snd.swing = inp.swing * (digging ? 0.4 : 1);
+  snd.tl = inp.tl;
+  snd.tr = inp.tr;
 
   scene.updateMatrixWorld(true);
   bucketPhysics(dt);
@@ -1435,7 +1460,7 @@ canvas.addEventListener('pointerup', e => {
 });
 
 // ---------- Anzeigen ein/aus (Einstellung bleibt gespeichert) ----------
-const overlay = { hud: true, help: false };
+const overlay = { hud: true, help: false, sound: true };
 try {
   const saved = JSON.parse(localStorage.getItem('bauvr-overlay') || 'null');
   if (saved) Object.assign(overlay, saved);
@@ -1446,13 +1471,17 @@ function setOverlay(key, on) {
   document.body.classList.toggle('showhelp', overlay.help);
   document.getElementById('hudBtn').classList.toggle('off', !overlay.hud);
   document.getElementById('helpBtn').classList.toggle('off', !overlay.help);
+  document.getElementById('soundBtn').classList.toggle('off', !overlay.sound);
+  sound.setEnabled(overlay.sound);
   try { localStorage.setItem('bauvr-overlay', JSON.stringify(overlay)); } catch (e) { /* egal */ }
 }
 setOverlay('hud', overlay.hud);
 document.getElementById('hudBtn').addEventListener('click', () => setOverlay('hud', !overlay.hud));
 document.getElementById('helpBtn').addEventListener('click', () => setOverlay('help', !overlay.help));
+document.getElementById('soundBtn').addEventListener('click', () => { sound.init(); setOverlay('sound', !overlay.sound); });
 
 // ---------- Hauptschleife ----------
+const _lp = new THREE.Vector3(), _lf = new THREE.Vector3(), _lu = new THREE.Vector3(), _lq = new THREE.Quaternion();
 let last = performance.now();
 let meshCooldown = 0;
 let hudCooldown = 0;
@@ -1466,6 +1495,7 @@ function frame(now) {
   if (inp.vrToggle) setVR(!vr.on);
   if (inp.hudToggle) setOverlay('hud', !overlay.hud);
   if (inp.helpToggle) setOverlay('help', !overlay.help);
+  if (inp.soundToggle) setOverlay('sound', !overlay.sound);
   if (inp.recenter || recenterSoon) { recenter(); recenterSoon = false; }
   update(dt, inp);
   updateCylinders();
@@ -1490,6 +1520,11 @@ function frame(now) {
     hudCooldown = 0.2;
   }
 
+  camera.getWorldPosition(_lp);
+  camera.getWorldDirection(_lf);
+  _lu.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(_lq));
+  sound.update({ ...snd, truckLoadFrac: truckLoad / TRUCK.cap, truckPos: truckGroup.position, listener: { pos: _lp, fwd: _lf, up: _lu } }, dt);
+
   sun.position.set(chassis.position.x + 25, 45, chassis.position.z + 20);
   sun.target.position.copy(chassis.position);
 
@@ -1500,6 +1535,7 @@ function frame(now) {
 // ---------- Testhilfen ----------
 window.__baggersimView = mode => setView(mode === true ? 'excavator' : mode === false ? 'cab' : mode);
 window.__setPose = (b, s, k) => { boomElev = b; stickRel = s; bucketRel = k; };
+window.__sound = () => sound.debug();
 window.__vr = () => ({ on: vr.on, sensor: vr.sensor, offset: vr.offset, cam: camera.rotation.toArray().slice(0, 3) });
 window.__baggersim = () => ({
   version: VERSION,
@@ -1522,6 +1558,8 @@ document.addEventListener('fullscreenchange', () => {
 
 updateMonitor();
 function startGame(withVR) {
+  sound.init();
+  sound.setEnabled(overlay.sound);
   document.getElementById('start').remove();
   updateHud();
   last = performance.now();
@@ -1532,6 +1570,8 @@ document.getElementById('go').addEventListener('click', () => startGame(false));
 document.getElementById('goVR').addEventListener('click', () => startGame(true));
 document.getElementById('vrBtn').addEventListener('click', () => setVR(!vr.on));
 document.getElementById('recBtn').addEventListener('click', () => recenter());
+// Browser lassen Ton erst nach einer Berührung zu; jede Eingabe weckt ihn bei Bedarf wieder auf
+for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, () => { if (sound.ctx) sound.init(); });
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

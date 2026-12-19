@@ -1,10 +1,11 @@
 # Baggersim
 
-Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.8.
+Browserbasierter Kettenbagger-Simulator als PWA. Aktueller Stand: Prototyp v0.9.
 
-## Stand (v0.8)
+## Stand (v0.9)
 
 - VR-Modus für Handy in einer VR-Brille (Cardboard-Prinzip): geteiltes Bild für beide Augen, Kopfbewegung über die Lagesensoren, Rundumblick in der Kabine. Ein- und ausschaltbar, ohne Brille bleibt die normale Ansicht
+- Geräusche (Web Audio, ohne Audiodateien, in `audio.js`): Dieselmotor mit lastabhängiger Drehzahl und Turbo, Hydraulikrauschen, Druckbegrenzungsventil am Anschlag, Drehwerk, Kettenrasseln, Fahrwarner, Graben mit Schlag beim Eindringen, Rutschen beim Auskippen, Schläge in der leeren Mulde, LKW mit Richtungsklang, Hupe und Druckluftbremse, Signal bei erledigter Aufgabe
 - Kabinenansicht mit Fahrhebeln, Fensterrahmen und Monitor (Ladung, Höhe, LKW, Verdienst); Außenansichten per Start/Options oder Taste V
 - Kettenbagger ca. 22 t: geknickter Monoblock-Ausleger, Stiel mit Umlenkhebel, Hydraulikzylinder und Schläuche, Gegengewicht, Geländer, Laufwerk mit Antriebs- und Leitrad
 - Löffel als Schale mit Zähnen, Öffnung zur Kabine
@@ -33,6 +34,7 @@ Gamepad, ISO-Schema (SAE per `SAE_PATTERN` in `main.js`):
 | Ansicht wechseln | Start/Options |
 | Anzeigen ein/aus | Steuerkreuz hoch, Knopf „Anzeigen“ oder Taste N |
 | Hilfe ein/aus | Steuerkreuz runter, Knopf „Hilfe“ oder Taste H |
+| Ton ein/aus | Y/Dreieck, Knopf „Ton“ oder Taste M |
 | VR-Brille ein/aus | Select/Share |
 | Blick geradeaus ausrichten | Stick drücken (L3/R3) oder Bildschirm antippen |
 
@@ -61,7 +63,7 @@ Danach `http://localhost:8000` öffnen. Der Service Worker braucht HTTPS oder lo
 
 GitHub Pages: unter Settings → Pages den Branch `main` und den Ordner `/ (root)` wählen. Erreichbar unter `https://chratzon.github.io/BauVR/`.
 
-Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v8`), sonst sieht der Browser die alte Version.
+Bei jeder Änderung den Cache-Namen in `sw.js` erhöhen (aktuell `baggersim-v9`), sonst sieht der Browser die alte Version.
 
 ## Lizenz
 
