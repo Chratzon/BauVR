@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SoundSystem } from './audio.js';
 
-const VERSION = 'v0.9';
+const VERSION = 'v0.9.1';
 const sound = new SoundSystem();
 // Werte für den Ton, werden jedes Bild neu gesetzt
 const snd = { tl: 0, tr: 0, flow: 0, relief: false, swing: 0, cut: 0, spill: 0, toTruck: false, truckSpeed: 0 };
@@ -24,6 +24,7 @@ const TINT = {
 const deg = THREE.MathUtils.degToRad;
 const LOOSE_LIM = CELL * Math.tan(deg(34));   // Schüttwinkel lockeres Material
 const NAT_LIM = CELL * Math.tan(deg(70));     // gewachsener Boden hält steile Wände, bricht erst darüber nach
+const RELAX_EPS = 0.01;                       // 1 cm Toleranz, damit das Nachrutschen zur Ruhe kommt
 
 // Steuerung: false = ISO (Europa, Standard), true = SAE (USA)
 const SAE_PATTERN = false;
@@ -47,6 +48,8 @@ const zeroLoad = () => ({ asphalt: 0, kies: 0, mutterboden: 0, untergrund: 0 });
 
 // ---------- Renderer / Szene ----------
 const canvas = document.getElementById('c');
+// Verliert das Handy den Grafikkontext (Speicher knapp), stellt der Browser ihn wieder her statt einzufrieren
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); console.warn('WebGL-Kontext verloren'); }, false);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -202,6 +205,7 @@ const looseType = new Uint8Array(N * N);      // Materialart des lockeren Materi
 const surf = new Float32Array(N * N);
 const shade = new Float32Array(N * N);
 let terrainDirty = true;
+const dirty = { x0: 0, x1: N - 1, z0: 0, z1: N - 1 };   // geänderter Bereich, nur der wird neu aufgebaut
 const active = new Set();                     // Zellen, die auf Böschungsbruch geprüft werden
 
 function cellAt(x, z) {
@@ -217,6 +221,10 @@ function refreshCell(k) {
 function markActive(k) {
   active.add(k);
   const x = k % N, z = (k / N) | 0;
+  if (x < dirty.x0) dirty.x0 = x;
+  if (x > dirty.x1) dirty.x1 = x;
+  if (z < dirty.z0) dirty.z0 = z;
+  if (z > dirty.z1) dirty.z1 = z;
   if (x > 0) active.add(k - 1);
   if (x < N - 1) active.add(k + 1);
   if (z > 0) active.add(k - N);
@@ -273,15 +281,15 @@ function relax(maxChecks) {
       if (n < 0 || n >= N * N) continue;
       if ((o === 1 && x === N - 1) || (o === -1 && x === 0)) continue;
       const diff = surf[k] - surf[n];
-      if (diff <= LOOSE_LIM) continue;
-      if (looseT[k] > 0.001) {
+      if (diff <= LOOSE_LIM + RELAX_EPS) continue;
+      if (looseT[k] > 0.002) {
         const m = Math.min(looseT[k], (diff - LOOSE_LIM) * 0.5);
         const t = looseType[k];
         looseT[k] -= m;
         refreshCell(k);
         markActive(k);
         depositLoose(n, t, m);
-      } else if (diff > NAT_LIM) {
+      } else if (diff > NAT_LIM + RELAX_EPS) {
         const tmp = zeroLoad();
         const m = removeTop(k, (diff - NAT_LIM) * 0.5 + 0.05, tmp, null);
         depositLoose(n, LAYERS.indexOf(dominantOf(tmp)), m);
@@ -361,23 +369,44 @@ colAttr.setUsage(THREE.DynamicDrawUsage);
 terrainGeo.setAttribute('position', posAttr);
 terrainGeo.setAttribute('uv', new THREE.BufferAttribute(tUv, 2));
 terrainGeo.setAttribute('color', colAttr);
+const tNor = new Float32Array(N * N * 3);
+const norAttr = new THREE.BufferAttribute(tNor, 3);
+norAttr.setUsage(THREE.DynamicDrawUsage);
+terrainGeo.setAttribute('normal', norAttr);
 
 const earth = makeEarthTexture(512);
 const groundMat = new THREE.MeshStandardMaterial({ map: earth.map, bumpMap: earth.bump, bumpScale: 1.5, vertexColors: true, roughness: 0.95 });
 const terrain = new THREE.Mesh(terrainGeo, groundMat);
 terrain.receiveShadow = true;
+terrain.frustumCulled = false;      // Begrenzung ändert sich beim Graben, Prüfung spart hier nichts
 scene.add(terrain);
 
 function rebuildTerrain() {
-  for (let k = 0; k < N * N; k++) {
-    tPos[3 * k + 1] = surf[k];
-    const c = topColor(k);
-    const s = shade[k] * (looseT[k] > 0.02 ? 1.06 : 1);
-    tCol[3 * k] = c.r * s; tCol[3 * k + 1] = c.g * s; tCol[3 * k + 2] = c.b * s;
+  if (dirty.x0 > dirty.x1) return;
+  const x0 = Math.max(0, dirty.x0 - 1), x1 = Math.min(N - 1, dirty.x1 + 1);
+  const z0 = Math.max(0, dirty.z0 - 1), z1 = Math.min(N - 1, dirty.z1 + 1);
+  for (let z = z0; z <= z1; z++) {
+    for (let x = x0; x <= x1; x++) {
+      const k = z * N + x;
+      tPos[3 * k + 1] = surf[k];
+      const c = topColor(k);
+      const s = shade[k] * (looseT[k] > 0.02 ? 1.06 : 1);
+      tCol[3 * k] = c.r * s; tCol[3 * k + 1] = c.g * s; tCol[3 * k + 2] = c.b * s;
+      // Normale direkt aus dem Höhenraster
+      const hl = surf[k - (x > 0 ? 1 : 0)], hr = surf[k + (x < N - 1 ? 1 : 0)];
+      const hd = surf[k - (z > 0 ? N : 0)], hu = surf[k + (z < N - 1 ? N : 0)];
+      const nx = hl - hr, ny = 2 * CELL, nz = hd - hu;
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      tNor[3 * k] = nx * inv; tNor[3 * k + 1] = ny * inv; tNor[3 * k + 2] = nz * inv;
+    }
   }
-  posAttr.needsUpdate = true;
-  colAttr.needsUpdate = true;
-  terrainGeo.computeVertexNormals();
+  // Nur die geänderten Zeilen an die Grafikkarte schicken
+  const start = z0 * N * 3, count = (z1 - z0 + 1) * N * 3;
+  for (const a of [posAttr, colAttr, norAttr]) {
+    if (a.addUpdateRange) { a.clearUpdateRanges(); a.addUpdateRange(start, count); }
+    a.needsUpdate = true;
+  }
+  dirty.x0 = N; dirty.x1 = -1; dirty.z0 = N; dirty.z1 = -1;
 }
 rebuildTerrain();
 
@@ -443,11 +472,17 @@ const trackMats = [
 const looseMat = new THREE.MeshStandardMaterial({ map: earth.map, color: 0x6b4e33, roughness: 1 });
 
 // ---------- Umgebung ----------
+// Wiese rund um die Baustelle, mit Aussparung, damit sie nicht in tiefen Gruben durchscheint
+const grassShape = new THREE.Shape();
+grassShape.moveTo(-420, 420); grassShape.lineTo(WORLD + 420, 420); grassShape.lineTo(WORLD + 420, -WORLD - 420); grassShape.lineTo(-420, -WORLD - 420); grassShape.closePath();
+const grassHole = new THREE.Path();
+grassHole.moveTo(0.3, -0.3); grassHole.lineTo(0.3, -(WORLD - 0.8)); grassHole.lineTo(WORLD - 0.8, -(WORLD - 0.8)); grassHole.lineTo(WORLD - 0.8, -0.3); grassHole.closePath();
+grassShape.holes.push(grassHole);
 const grass = new THREE.Mesh(
-  new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI / 2),
+  new THREE.ShapeGeometry(grassShape).rotateX(-Math.PI / 2),   // Form-y wird zu -z
   new THREE.MeshStandardMaterial({ color: 0x6d8f4a, roughness: 1 })
 );
-grass.position.set(WORLD / 2, -0.8, WORLD / 2);
+grass.position.set(0, -0.8, 0);
 grass.receiveShadow = true;
 scene.add(grass);
 
@@ -1481,6 +1516,8 @@ document.getElementById('helpBtn').addEventListener('click', () => setOverlay('h
 document.getElementById('soundBtn').addEventListener('click', () => { sound.init(); setOverlay('sound', !overlay.sound); });
 
 // ---------- Hauptschleife ----------
+const perf = { frames: 0, sim: 0, relax: 0, mesh: 0, sound: 0, render: 0, rebuilds: 0, maxFrame: 0 };
+window.__perf = () => { const r = { ...perf, active: active.size }; for (const k of Object.keys(perf)) perf[k] = 0; return r; };
 const _lp = new THREE.Vector3(), _lf = new THREE.Vector3(), _lu = new THREE.Vector3(), _lq = new THREE.Quaternion();
 let last = performance.now();
 let meshCooldown = 0;
@@ -1490,6 +1527,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
 
+  const P0 = performance.now();
   const inp = readInput();
   if (inp.view) setView(viewMode === 'cab' ? 'excavator' : viewMode === 'excavator' ? 'truck' : 'cab');
   if (inp.vrToggle) setVR(!vr.on);
@@ -1502,14 +1540,18 @@ function frame(now) {
   updateLoadVisual();
   updateTruck(dt);
   updateParticles(dt);
+  const P1 = performance.now();
   relax(3000);
+  const P2 = performance.now();
   beaconMat.emissiveIntensity = 0.3 + 0.7 * Math.max(0, Math.sin(now * 0.008));
   if (viewMode !== 'cab') updateExternalCam();
   else if (vr.on) headQuaternion(camera.quaternion);
 
   meshCooldown -= dt;
+  let rebuilt = 0;
   if (terrainDirty && meshCooldown <= 0) {
     rebuildTerrain();
+    rebuilt = 1;
     terrainDirty = false;
     meshCooldown = 0.08;
   }
@@ -1523,12 +1565,19 @@ function frame(now) {
   camera.getWorldPosition(_lp);
   camera.getWorldDirection(_lf);
   _lu.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(_lq));
+  const P3 = performance.now();
   sound.update({ ...snd, truckLoadFrac: truckLoad / TRUCK.cap, truckPos: truckGroup.position, listener: { pos: _lp, fwd: _lf, up: _lu } }, dt);
 
   sun.position.set(chassis.position.x + 25, 45, chassis.position.z + 20);
   sun.target.position.copy(chassis.position);
 
+  const P4 = performance.now();
   renderView();
+  const P5 = performance.now();
+  perf.frames++;
+  perf.sim += P1 - P0; perf.relax += P2 - P1; perf.mesh += P3 - P2; perf.sound += P4 - P3; perf.render += P5 - P4;
+  perf.rebuilds += rebuilt;
+  perf.maxFrame = Math.max(perf.maxFrame, P5 - P0);
   requestAnimationFrame(frame);
 }
 
