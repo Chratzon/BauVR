@@ -17,6 +17,8 @@
     body:not(.showhelp) #help { display: none; }
     #vrbar button.off { opacity: 0.55; }
     body:not(.vr) #recBtn { display: none; }
+    body:not(.vr) #xrBtn, body:not(.xr-ok) #xrBtn { display: none; }
+    body.xr-on #xrBtn { background: #8ab4f8 !important; color: #111 !important; }
     #padinfo { margin-top: 6px; font-family: ui-monospace, monospace; font-size: 11px; white-space: pre-line; color: #ffe08a; }
     #vrToast { display: none; position: fixed; top: 40%; left: 0; right: 0; pointer-events: none; }
     #vrToast span { flex: 1; text-align: center; font-size: 15px; color: #fff; text-shadow: 0 1px 3px #000; }
@@ -56,13 +58,13 @@
     Arme (ISO): linker Stick links/rechts = Oberwagen drehen · linker Stick vor/zurück = Stiel aus/ein · rechter Stick vor/zurück = Ausleger senken/heben · rechter Stick links/rechts = Löffel einrollen/auskippen.
     Graben: Zähne in den Boden, dann Stiel heranziehen und Löffel einrollen. Abladen: über dem LKW den Löffel auskippen. Start/Options = Ansicht wechseln.
     VR-Brille: Schalter oben rechts oder Select/Share, Ausrichten mit Stick drücken. Anzeigen: Steuerkreuz hoch oder Taste N · Hilfe: Steuerkreuz runter oder Taste H · Ton: Y/Dreieck oder Taste M. Tastatur: Pfeile fahren · A/D drehen · W/S Stiel · I/K Ausleger · J/L Löffel · V Ansicht · C VR · R ausrichten.
-      VR: Steuerkreuz links/rechts = Linsenabstand anpassen, bis ferne Objekte scharf sind.
+      VR: Steuerkreuz links/rechts = Linsenabstand anpassen, bis ferne Objekte scharf sind · Steuerkreuz hoch/runter = Sitz vor/zurück · Knopf „Kopfposition (Kamera)“ = echte Kopfbewegung (nur unterstützte Android-Geräte).
     <div id="padinfo"></div>
   </div>
   <div id="divider"></div>
   <div id="vrToast"><span></span><span></span></div>
   <div id="err" style="display:none;position:fixed;bottom:8px;left:50%;transform:translateX(-50%);background:#b3261e;color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;z-index:9;max-width:90vw"></div>
-  <div id="vrbar"><button id="hudBtn">Anzeigen</button><button id="helpBtn" class="off">Hilfe</button><button id="soundBtn">Ton</button><button id="vrBtn">VR-Brille</button><button id="recBtn">Ausrichten</button></div>
+  <div id="vrbar"><button id="hudBtn">Anzeigen</button><button id="helpBtn" class="off">Hilfe</button><button id="soundBtn">Ton</button><button id="vrBtn">VR-Brille</button><button id="recBtn">Ausrichten</button><button id="xrBtn">Kopfposition (Kamera)</button></div>
   <div id="start">
     <button id="go">Starten</button>
     <button id="goVR">Starten mit VR-Brille</button>

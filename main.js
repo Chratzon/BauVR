@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SoundSystem } from './audio.js';
 
-const VERSION = 'v0.10.1';
+const VERSION = 'v0.11';
 const sound = new SoundSystem();
 // Werte für den Ton, werden jedes Bild neu gesetzt
 const snd = { tl: 0, tr: 0, flow: 0, relief: false, swing: 0, cut: 0, spill: 0, toTruck: false, truckSpeed: 0 };
@@ -799,15 +799,24 @@ for (const sx of [0.1, -0.1]) {
   levers.push(lv);
 }
 const monCanvas = document.createElement('canvas');
-monCanvas.width = 512; monCanvas.height = 320;
+monCanvas.width = 1024; monCanvas.height = 640;
 const monCtx = monCanvas.getContext('2d');
 const monTex = new THREE.CanvasTexture(monCanvas);
 monTex.colorSpace = THREE.SRGBColorSpace;
-const monitor = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.15), new THREE.MeshBasicMaterial({ map: monTex }));
-monitor.position.set(-0.36, -0.36, 0.68);
-monitor.rotation.y = Math.PI + 0.35;
+monTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+// Monitor rechts vorne am Fenster, Bildfläche zeigt genau auf die Augen des Fahrers
+const MON_POS = new THREE.Vector3(-0.32, -0.3, 0.62);
+// Vorderseite (+Z) zeigt zum Auge, Oberkante bleibt oben
+const monFacing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(0, 0, 0), MON_POS, new THREE.Vector3(0, 1, 0)));
+const monitor = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.1625), new THREE.MeshBasicMaterial({ map: monTex, toneMapped: false }));
+monitor.position.copy(MON_POS);
+monitor.quaternion.copy(monFacing);
+monitor.userData.keep = true;
 cabAnchor.add(monitor);
-addBox(cabAnchor, [0.27, 0.18, 0.02], [-0.355, -0.36, 0.695], dark).rotation.y = 0.35;
+const bezel = addBox(cabAnchor, [0.285, 0.19, 0.025], [0, 0, 0], dark);
+bezel.position.copy(MON_POS).addScaledVector(MON_POS.clone().normalize(), 0.014);
+bezel.quaternion.copy(monFacing);
+addCyl(cabAnchor, 0.012, 0.32, [-0.36, -0.52, 0.66], graphite, 'y', false, 8);   // Halterung
 
 // Kabineninnenraum für den Rundumblick (VR): Boden, Dachhimmel, Rückwand, Sitz, Konsolen mit Joysticks
 const interiorMat = new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.9 });
@@ -1174,22 +1183,62 @@ function updateHud() {
   const dom = dominantLoad();
   infoEl.textContent = `Löffel ${tipClearance.toFixed(2)} m über Gelände · ${bucketState()} · Ladung ${loadTotal().toFixed(2)} / ${MAX_LOAD} m³${dom ? ` (${LABEL[dom]})` : ''} · LKW ${truckLoad.toFixed(1)} / ${TRUCK.cap} m³${truckMsg ? ' · ' + truckMsg : ''}`;
 }
+// Große Schrift, Balken statt Zahlenkolonnen, hoher Kontrast
+function monBar(g, x, y, w, h, frac, color) {
+  g.fillStyle = '#1d2b25';
+  g.fillRect(x, y, w, h);
+  g.fillStyle = color;
+  g.fillRect(x, y, w * clamp(frac, 0, 1), h);
+  g.strokeStyle = '#5f7a6e';
+  g.lineWidth = 3;
+  g.strokeRect(x, y, w, h);
+}
 function updateMonitor() {
-  const g = monCtx;
-  g.fillStyle = '#0d1a14';
-  g.fillRect(0, 0, 512, 320);
-  g.fillStyle = '#8ff0b0';
-  g.font = 'bold 34px sans-serif';
-  g.fillText(`BauVR ${VERSION}`, 20, 48);
-  g.font = '28px sans-serif';
-  g.fillText(`Löffel: ${bucketState()}`, 20, 100);
-  g.fillText(`Ladung ${loadTotal().toFixed(2)} / ${MAX_LOAD} m³`, 20, 145);
-  g.fillText(`Höhe ${tipClearance.toFixed(2)} m`, 20, 190);
-  g.fillText(`LKW ${truckLoad.toFixed(1)} / ${TRUCK.cap} m³`, 20, 235);
-  if (vr.on) { g.fillStyle = '#8ab4f8'; g.font = '22px sans-serif'; g.fillText(`Linse ${vr.lensMM} mm`, 330, 48); g.font = '28px sans-serif'; }
-  g.fillStyle = '#f2c94c';
+  const g = monCtx, W = 1024, H = 640;
+  g.fillStyle = '#07100c';
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = '#17392a';
+  g.fillRect(0, 0, W, 96);
+  g.textBaseline = 'middle';
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 50px sans-serif';
+  g.textAlign = 'left';
+  g.fillText(bucketState().toUpperCase(), 32, 50);
+  g.textAlign = 'right';
+  g.fillStyle = '#ffd54a';
+  g.fillText(`${money} €`, W - 32, 50);
+  g.textAlign = 'left';
+
+  const lt = loadTotal();
+  g.fillStyle = '#9fb8ad'; g.font = 'bold 40px sans-serif';
+  g.fillText('LÖFFEL', 32, 150);
+  g.fillStyle = '#ffffff'; g.font = 'bold 56px sans-serif'; g.textAlign = 'right';
+  g.fillText(`${lt.toFixed(1)} m³`, W - 32, 150);
+  g.textAlign = 'left';
+  monBar(g, 32, 185, W - 64, 46, lt / MAX_LOAD, '#5bd38a');
+
+  g.fillStyle = '#9fb8ad'; g.font = 'bold 40px sans-serif';
+  g.fillText('HÖHE ZÄHNE', 32, 290);
+  g.fillStyle = tipClearance < 0 ? '#ff7b6b' : '#ffffff'; g.font = 'bold 56px sans-serif'; g.textAlign = 'right';
+  g.fillText(`${tipClearance >= 0 ? '+' : ''}${tipClearance.toFixed(2)} m`, W - 32, 290);
+  g.textAlign = 'left';
+
+  g.fillStyle = '#9fb8ad'; g.font = 'bold 40px sans-serif';
+  g.fillText('LKW', 32, 380);
+  g.fillStyle = '#ffffff'; g.font = 'bold 56px sans-serif'; g.textAlign = 'right';
+  g.fillText(truckState === 'parked' ? `${truckLoad.toFixed(1)} / ${TRUCK.cap} m³` : 'unterwegs', W - 32, 380);
+  g.textAlign = 'left';
+  monBar(g, 32, 415, W - 64, 46, truckLoad / TRUCK.cap, '#f0a04b');
+
   const t = tasks[taskIndex];
-  g.fillText(`${money} €  ${t ? t.name.slice(0, 22) + ' ' + Math.floor(t.progress()) + '/' + t.goal : 'fertig'}`, 20, 290);
+  g.fillStyle = '#ffd54a'; g.font = 'bold 40px sans-serif';
+  g.fillText(t ? `${t.name}` : 'Alle Aufgaben erledigt', 32, 525);
+  if (t) { g.fillStyle = '#ffffff'; g.fillText(`${Math.floor(t.progress())} / ${t.goal} m³`, 32, 585); }
+  if (vr.on) {
+    g.fillStyle = '#8ab4f8'; g.font = '30px sans-serif'; g.textAlign = 'right';
+    g.fillText(`Linse ${vr.lensMM} mm · Sitz ${(vr.seatZ * 100).toFixed(0)} cm${xr.session ? ' · Kamera' : ''}`, W - 32, 585);
+    g.textAlign = 'left';
+  }
   monTex.needsUpdate = true;
 }
 function updateLoadVisual() {
@@ -1313,7 +1362,7 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 
 const deadzone = v => (Math.abs(v) < 0.12 ? 0 : v);
-let prevView = false, prevVR = false, prevRec = false, prevHud = false, prevHelp = false, prevSnd = false, prevLensL = false, prevLensR = false;
+let prevView = false, prevVR = false, prevRec = false, prevHud = false, prevHelp = false, prevSnd = false, prevLensL = false, prevLensR = false, prevSeatUp = false, prevSeatDown = false;
 // Feinfühligere Steuerung: kleine Auslenkung = langsame Bewegung, voll = volle Geschwindigkeit
 const curve = v => Math.sign(v) * Math.pow(Math.abs(v), 1.5);
 let padInfo = null;
@@ -1362,8 +1411,15 @@ function readInput() {
     view = view || btn(9) > 0.5;            // Start/Options: Ansicht wechseln
     vrBtn = vrBtn || btn(8) > 0.5;          // Select/Share: VR ein/aus
     recBtn = recBtn || btn(10) > 0.5 || btn(11) > 0.5; // Stick drücken: Blick ausrichten
-    hudBtn = hudBtn || btn(12) > 0.5;       // Steuerkreuz hoch: Anzeigen ein/aus
-    helpBtn = helpBtn || btn(13) > 0.5;     // Steuerkreuz runter: Hilfe ein/aus
+    if (vr.on) {                            // in VR: Steuerkreuz hoch/runter = Sitz vor/zurück
+      const up = btn(12) > 0.5, down = btn(13) > 0.5;
+      if (up && !prevSeatUp) setSeat(vr.seatZ + 0.05);
+      if (down && !prevSeatDown) setSeat(vr.seatZ - 0.05);
+      prevSeatUp = up; prevSeatDown = down;
+    } else {
+      hudBtn = hudBtn || btn(12) > 0.5;     // Steuerkreuz hoch: Anzeigen ein/aus
+      helpBtn = helpBtn || btn(13) > 0.5;   // Steuerkreuz runter: Hilfe ein/aus
+    }
     sndBtn = sndBtn || btn(3) > 0.5;        // Y / Dreieck: Ton ein/aus
     const lensL = btn(14) > 0.5, lensR = btn(15) > 0.5;   // Steuerkreuz links/rechts: Linsenabstand (nur VR)
     if (vr.on && lensL && !prevLensL) setLens(vr.lensMM - 1);
@@ -1481,7 +1537,15 @@ function updateExternalCam() {
 
 // ---------- VR: Handy in der VR-Brille ----------
 // Geteiltes Bild für beide Augen, Kopfbewegung über die Lagesensoren des Handys.
-const vr = { on: false, sensor: false, devQ: new THREE.Quaternion(), offset: Math.PI, manYaw: 0, manPitch: 0, wakeLock: null, lensMM: 0 };
+const vr = { on: false, sensor: false, devQ: new THREE.Quaternion(), offset: Math.PI, manYaw: 0, manPitch: 0, wakeLock: null, lensMM: 0, seatZ: 0 };
+// Kamera-Tracking (WebXR mit ARCore): echte Kopfposition. Nur Android/Chrome, Kamera muss frei sein.
+const xr = { supported: false, session: null, refSpace: null, rt: null, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), origin: new THREE.Vector3(), valid: false };
+if (navigator.xr && navigator.xr.isSessionSupported) {
+  navigator.xr.isSessionSupported('immersive-ar').then(ok => {
+    xr.supported = ok;
+    document.body.classList.toggle('xr-ok', ok);
+  }).catch(() => {});
+}
 // Linsenabstand der Brille (mm). Bildmitten werden auf die Linsenmitten geschoben,
 // sonst lassen sich ferne Objekte schlecht zu einem Bild verschmelzen und wirken unscharf.
 const EYE_SEP = 0.064;
@@ -1532,6 +1596,7 @@ addEventListener('deviceorientation', e => {
   if (!vr.sensor) { vr.sensor = true; recenterSoon = true; }
 });
 function deviceQuat(out) {
+  if (xr.session && xr.valid) return out.copy(xr.quat);
   if (vr.sensor) {
     _euler.set(deg(orient.beta), deg(orient.alpha), -deg(orient.gamma), 'YXZ');
     out.setFromEuler(_euler);
@@ -1545,6 +1610,7 @@ function deviceQuat(out) {
 }
 // Aktuelle Blickrichtung wird zu "geradeaus durch die Frontscheibe"
 function recenter() {
+  if (xr.session && xr.valid) xr.origin.copy(xr.pos);
   deviceQuat(vr.devQ);
   _fwd.set(0, 0, -1).applyQuaternion(vr.devQ);
   vr.offset = Math.PI - Math.atan2(-_fwd.x, -_fwd.z);
@@ -1552,6 +1618,74 @@ function recenter() {
 function headQuaternion(out) {
   deviceQuat(vr.devQ);
   return out.copy(_yOff.setFromAxisAngle(_Y, vr.offset)).multiply(vr.devQ);
+}
+// Kopfposition in der Kabine: Nackenmodell + Sitz + (optional) Kamera-Tracking, begrenzt auf den Innenraum
+const NECK = new THREE.Vector3(0, -0.075, -0.08);          // Drehpunkt Nacken, hinter und unter den Augen
+const EYE_FROM_NECK = new THREE.Vector3(0, 0.075, -0.08);  // in Kopfkoordinaten (Kamera schaut nach -Z)
+const HEAD_BOX = { x: [-0.32, 0.32], y: [-0.45, 0.3], z: [-0.3, 0.6] };
+const _hp = new THREE.Vector3(), _tp = new THREE.Vector3();
+function headPosition(out, q) {
+  out.copy(EYE_FROM_NECK).applyQuaternion(q).add(NECK);
+  out.z += vr.seatZ;
+  if (xr.session && xr.valid) {
+    _tp.subVectors(xr.pos, xr.origin).applyAxisAngle(_Y, vr.offset);   // Bewegung in Kabinenrichtung drehen
+    out.add(_tp);
+  }
+  out.x = clamp(out.x, HEAD_BOX.x[0], HEAD_BOX.x[1]);
+  out.y = clamp(out.y, HEAD_BOX.y[0], HEAD_BOX.y[1]);
+  out.z = clamp(out.z, HEAD_BOX.z[0], HEAD_BOX.z[1]);
+  return out;
+}
+function setSeat(z) {
+  vr.seatZ = clamp(Math.round(z * 20) / 20, -0.2, 0.35);
+  showToast(`Sitz ${vr.seatZ >= 0 ? '+' : ''}${(vr.seatZ * 100).toFixed(0)} cm`);
+}
+async function startXR() {
+  if (xr.session) { xr.session.end(); return; }
+  if (!xr.supported) { showToast('Kopfposition per Kamera wird auf diesem Gerät nicht unterstützt'); return; }
+  try {
+    const gl = renderer.getContext();
+    if (gl.makeXRCompatible) await gl.makeXRCompatible();
+    const session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['local'],
+      optionalFeatures: ['dom-overlay'],
+      domOverlay: { root: document.body },
+    });
+    const layer = new XRWebGLLayer(session, gl, { antialias: true });
+    session.updateRenderState({ baseLayer: layer });
+    xr.refSpace = await session.requestReferenceSpace('local');
+    xr.rt = new THREE.WebGLRenderTarget(layer.framebufferWidth, layer.framebufferHeight);
+    xr.session = session;
+    xr.valid = false;
+    document.body.classList.add('xr-on');
+    if (!vr.on) await setVR(true);
+    session.addEventListener('end', () => {
+      xr.session = null; xr.valid = false;
+      if (xr.rt) { xr.rt.dispose(); xr.rt = null; }
+      document.body.classList.remove('xr-on');
+      recenterSoon = true;
+      showToast('Kopfposition per Kamera aus');
+    });
+    session.requestAnimationFrame(xrFrame);
+    recenterSoon = true;
+    showToast('Kopfposition per Kamera an – geradeaus schauen und ausrichten');
+  } catch (e) {
+    showToast('Kamera-Tracking konnte nicht starten');
+    console.warn(e);
+  }
+}
+function xrFrame(t, xrFrameData) {
+  if (!xr.session) return;
+  xr.session.requestAnimationFrame(xrFrame);
+  const pose = xrFrameData.getViewerPose(xr.refSpace);
+  if (pose) {
+    const p = pose.transform.position, o = pose.transform.orientation;
+    xr.pos.set(p.x, p.y, p.z);
+    xr.quat.set(o.x, o.y, o.z, o.w);
+    if (!xr.valid) { xr.valid = true; recenterSoon = true; }
+  }
+  renderer.setRenderTargetFramebuffer(xr.rt, xr.session.renderState.baseLayer.framebuffer);
+  try { frameBody(t); } catch (err) { reportError(err); }
 }
 // Auflösung passt sich der Leistung an: ruckelt es, sinkt sie, läuft es flüssig, steigt sie
 const quality = { pr: 1.25, acc: 0, n: 0 };
@@ -1596,7 +1730,8 @@ async function setVR(on) {
   } else {
     try { if (vr.wakeLock) { await vr.wakeLock.release(); vr.wakeLock = null; } } catch (e) {}
     try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (e) {}
-    if (viewMode === 'cab') camera.rotation.set(-0.45, Math.PI, 0);
+    if (viewMode === 'cab') { camera.rotation.set(-0.45, Math.PI, 0); camera.position.set(0, 0, 0); }
+    if (xr.session) xr.session.end();
   }
   applySize();
 }
@@ -1605,8 +1740,22 @@ function renderView() {
   renderer.shadowMap.needsUpdate = true;
   if (!vr.on) { renderer.render(scene, camera); return; }
   renderer.getSize(_size);
+  updateEyes(_size.x);
+  if (xr.session && xr.rt) {                    // Kamera-Tracking: in den XR-Framebuffer zeichnen
+    const rt = xr.rt, w = rt.width, h = rt.height;
+    renderer.setRenderTarget(rt);
+    rt.scissorTest = true;
+    rt.viewport.set(0, 0, w / 2, h); rt.scissor.set(0, 0, w / 2, h);
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, eyes[0]);
+    rt.viewport.set(w / 2, 0, w / 2, h); rt.scissor.set(w / 2, 0, w / 2, h);
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, eyes[1]);
+    rt.scissorTest = false;
+    renderer.setRenderTarget(null);
+    return;
+  }
   const w = _size.x, h = _size.y;
-  updateEyes(w);
   renderer.setScissorTest(true);
   renderer.setScissor(0, 0, w / 2, h);
   renderer.setViewport(0, 0, w / 2, h);
@@ -1662,6 +1811,7 @@ let hudCooldown = 0;
 
 function frame(now) {
   requestAnimationFrame(frame);              // zuerst: ein Fehler unten hält die Schleife nicht mehr an
+  if (xr.session) return;                    // Bilder kommen dann aus xrFrame()
   try {
     frameBody(now);
   } catch (err) {
@@ -1702,7 +1852,10 @@ function frameBody(now) {
   const P2 = performance.now();
   beaconMat.emissiveIntensity = 0.3 + 0.7 * Math.max(0, Math.sin(now * 0.008));
   if (viewMode !== 'cab') updateExternalCam();
-  else if (vr.on) headQuaternion(camera.quaternion);
+  else if (vr.on) {
+    headQuaternion(camera.quaternion);
+    headPosition(camera.position, camera.quaternion);
+  }
 
   meshCooldown -= dt;
   let rebuilt = 0;
@@ -1744,7 +1897,7 @@ window.__setSwing = v => { swing = v; };
 window.__fill = v => { load.untergrund = v; };
 window.__info = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pr: renderer.getPixelRatio(), meshesBefore: drawCallsBefore });
 window.__sound = () => sound.debug();
-window.__vr = () => ({ on: vr.on, sensor: vr.sensor, offset: vr.offset, cam: camera.rotation.toArray().slice(0, 3) });
+window.__vr = () => ({ on: vr.on, sensor: vr.sensor, offset: vr.offset, cam: camera.rotation.toArray().slice(0, 3), pos: camera.position.toArray(), seat: vr.seatZ, xr: xr.supported });
 window.__baggersim = () => ({
   version: VERSION,
   heading, swing, boomElev, stickRel, bucketRel, mouthUp, digging, spilling,
@@ -1778,6 +1931,7 @@ document.getElementById('go').addEventListener('click', () => startGame(false));
 document.getElementById('goVR').addEventListener('click', () => startGame(true));
 document.getElementById('vrBtn').addEventListener('click', () => setVR(!vr.on));
 document.getElementById('recBtn').addEventListener('click', () => recenter());
+document.getElementById('xrBtn').addEventListener('click', () => startXR());
 // Browser lassen Ton erst nach einer Berührung zu; jede Eingabe weckt ihn bei Bedarf wieder auf
 for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, () => { if (sound.ctx) sound.init(); });
 
